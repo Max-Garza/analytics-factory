@@ -77,7 +77,10 @@ git worktree remove --force ../planner-trial
 
 | Date | Model | Runs | Result |
 |---|---|---|---|
-| 2026-12-21 | Claude Opus 5.5 | 1 per request | 10 of 11 pass step 4; step 5 is still open |
+| 2026-12-21 | Claude Opus 5.5 | 1 per request | 10 of 11 pass step 4 |
+| 2026-12-21 | Claude Opus 5.5 | 3 per request | 33 of 33 pass step 4; step 5 is still open |
 
-`training-completion` was rightly blocked, but its plan did not list what already exists. The skill
-now asks for that. It has not been judged again since, and three runs per request are still due.
+In the second trial, `training-completion` first failed in two runs, because the expected plan was
+wrong. It named the table with everyone's latest department, but the request asks for 31 December. The
+expected plan was corrected and a second one added after those runs. One planner also saw the names of
+the expected files, but not their content.

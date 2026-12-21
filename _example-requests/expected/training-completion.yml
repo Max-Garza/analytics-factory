@@ -1,8 +1,8 @@
 summary: No source holds training records, so nothing can be planned until someone finds them.
 reused:
-  - name: model:dim_employee
+  - name: model:fct_employee_month
     fit: fits
-    note: Says who was employed, and in which department.
+    note: Says who was employed at the end of a month, and in which department on that day.
 blockers:
   - missing: Who completed which training, and when.
     looked_in:

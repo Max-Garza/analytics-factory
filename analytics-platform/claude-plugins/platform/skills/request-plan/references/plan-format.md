@@ -41,8 +41,11 @@ Not in the file, as scripts work them out: the order, what blocks what, the flag
 pay and personal data, who reviews the plan, and whether it is blocked.
 
 A text has at most 300 characters, unless its field says otherwise. The
-whole plan should stay near 350 words as posted. Going over only warns:
+whole plan should stay near 500 words as posted. Going over only warns:
 shorten the wording, and keep every risk, question and name in `reads`.
+
+Put a text with a colon in double quotes, or write it on the lines after `>-`. Otherwise
+YAML reads what is before the colon as a field.
 
 ## Plan
 

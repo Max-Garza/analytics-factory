@@ -17,8 +17,8 @@ PLAN_REFERENCE = (
 )
 FITS, DIFFERS, KNOWN_PROBLEM = "fits", "differs", "known-problem"
 REQUESTER, CODE_OWNER = "requester", "code-owner"
-# About one screen of the posted comment. Going over it is only a warning.
-VISIBLE_WORDS = 350
+# What a reviewer can read in a few minutes. Going over it is only a warning.
+VISIBLE_WORDS = 500
 KINDS = ("table", "model", "seed", "cube", "view", "work")
 _NAME = re.compile(rf"(?:{'|'.join(KINDS)}):[\w-]+(?:/[\w-]+)*(?:\.\w+)?")
 _MARKUP = re.compile(r"`{3}|<[A-Za-z/!]|\]\(")
@@ -332,7 +332,8 @@ def _read_value(value: object, item: Field, where: str, problems: list[str]) -> 
 
 def _read_text(value: object, item: Field, where: str, problems: list[str]) -> str | None:
     if not isinstance(value, str):
-        problems.append(f"{where} must be text, not '{value}'")
+        hint = "; put a text with a colon in quotes" if isinstance(value, dict) else ""
+        problems.append(f"{where} must be text, not '{value}'{hint}")
         return None
     text = " ".join(value.split())
     if item.kind in ("name", "names"):
@@ -375,6 +376,9 @@ def build_plan_reference() -> dict[str, str]:
         f"A text has at most {_LONGEST_TEXT} characters, unless its field says otherwise. The",
         f"whole plan should stay near {VISIBLE_WORDS} words as posted. Going over only warns:",
         "shorten the wording, and keep every risk, question and name in `reads`.",
+        "",
+        "Put a text with a colon in double quotes, or write it on the lines after `>-`. Otherwise",
+        "YAML reads what is before the colon as a field.",
         *_field_table("Plan", PLAN_FIELDS),
     ]
     for item in PLAN_FIELDS:

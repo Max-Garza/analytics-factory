@@ -54,6 +54,7 @@ def test_complete_plan_is_read_and_written_back() -> None:
         (PLAN + "order: [metrics]\n", "'order' is not a field; use: summary"),
         (PLAN.replace("[Small groups.]", "Small groups."), "'risks' must be a list"),
         (PLAN.replace("[Small groups.]", "[3]"), "'risks' must be text, not '3'"),
+        (PLAN.replace("[Small groups.]", "[Beware: small.]"), "put a text with a colon in quotes"),
         (PLAN.replace("issue: 4", "issue: four"), "shared 1: 'issue' must be an issue number"),
         (PLAN.replace("to: requester", "to: anyone"), "use one of: requester, code-owner"),
         (PLAN.replace("fit: fits", "fit: maybe"), "reused 1: 'fit' is 'maybe'"),

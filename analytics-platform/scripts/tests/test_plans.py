@@ -316,11 +316,11 @@ def test_check_says_why_there_is_no_work(
 
 def test_a_long_plan_is_only_a_warning(run, root: Path, capsys: pytest.CaptureFixture[str]) -> None:
     """Refusing it would push the planner to leave out a risk."""
-    risks = ", ".join(["word " * 50] * 8)
+    risks = ", ".join(["word " * 50] * 12)
     (root / "plan.yml").write_text(PLAN.replace("Small groups can expose one person.", risks))
 
     assert run("check", "plan.yml") == 0
-    assert "more than about one screen" in capsys.readouterr().out
+    assert "more than about 500" in capsys.readouterr().out
 
 
 def test_show_prints_what_the_planner_needs(run, capsys: pytest.CaptureFixture[str]) -> None:

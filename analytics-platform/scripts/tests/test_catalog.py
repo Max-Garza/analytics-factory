@@ -218,3 +218,11 @@ def test_the_description_shows_marks_and_gaps(built: Catalog) -> None:
     assert "domains/alpha/sources/shop.md: Prices are rounded." in text
     assert "never safe" in text
     assert len(catalog.to_data(built)["entries"]) == len(built.entries)
+
+
+def test_a_seed_without_rows_is_said_to_be_empty(make_files) -> None:
+    """Whatever reads it works, but does nothing yet."""
+    filled = {"apps/screens/alpha/regions.csv": "region\nNorth\n"}
+
+    assert "It has no rows yet." in describe(build(make_files(EXTRA)))
+    assert "It has no rows yet." not in describe(build(make_files(EXTRA | filled)))

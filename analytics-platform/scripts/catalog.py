@@ -50,7 +50,8 @@ class Part:
 class Entry:
     """One thing that exists.
 
-    ``complete`` is false when it may have parts that no file documents.
+    ``complete`` is false when it may have parts that no file documents. ``empty`` is true for a
+    seed without rows.
     """
 
     name: str
@@ -62,6 +63,7 @@ class Entry:
     reads: tuple[str, ...] = ()
     sensitivity: tuple[str, ...] = ()
     complete: bool = True
+    empty: bool = False
 
     @property
     def kind(self) -> str:
@@ -238,6 +240,7 @@ def _read_models(
                     reads=_sql_reads(files[own], tables, seeds) if own != path else (),
                     sensitivity=_marks(item.get("config"), f"{path}: {name}", problems),
                     complete=bool(parts) and all(part.description for part in parts.values()),
+                    empty=own != path and _is_empty_seed(own, files[own]),
                 )
         for path, text in sorted(files.items()):
             file = PurePosixPath(path)
@@ -249,7 +252,12 @@ def _read_models(
                     layer=_layer(path, registry) if kind == "model" else "",
                     reads=_sql_reads(text, tables, seeds),
                     complete=False,
+                    empty=_is_empty_seed(path, text),
                 )
+
+
+def _is_empty_seed(path: str, text: str) -> bool:
+    return path.endswith(".csv") and len(text.strip().splitlines()) < 2
 
 
 def _columns(item: Mapping, where: str, problems: list[str]) -> dict[str, Part]:
@@ -396,6 +404,8 @@ def describe(catalog: Catalog) -> str:
             f"  {entry.description or 'No description.'}",
             f"  in {entry.path}",
         ]
+        if entry.empty:
+            lines.append("  It has no rows yet.")
         if entry.reads:
             lines.append(f"  reads {', '.join(entry.reads)}")
         for name, part in entry.parts.items():

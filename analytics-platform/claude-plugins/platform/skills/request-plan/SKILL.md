@@ -104,7 +104,7 @@ Save it as `data/plans/<short-name>.yml`, which git ignores.
   source or a cause. A new definition or a change of scope is a question for the requester.
 - Ask who may see it when the work shows pay or individual people. Scripts add the flags, but only for
   data that is marked: treat unmarked data about people the same way.
-- Keep it short: a reviewer reads it on about one screen. Shorten the wording, never the list of names,
+- Keep it short: a reviewer reads it in a few minutes. Shorten the wording, never the list of names,
   risks or questions. A plan with several pieces of work may stay somewhat over the word limit.
 
 ## 4. Check it

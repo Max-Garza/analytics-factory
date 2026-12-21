@@ -110,7 +110,7 @@ def length_warnings(plan: Plan, review: Review) -> list[str]:
     if words <= VISIBLE_WORDS:
         return []
     return [
-        f"it has {words} words, more than about one screen ({VISIBLE_WORDS}): shorten the wording, "
+        f"it has {words} words, more than about {VISIBLE_WORDS}: shorten the wording, "
         "but keep every risk, question and name"
     ]
 
