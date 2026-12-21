@@ -1,0 +1,11 @@
+extends: default
+
+ignore-from-file: .gitignore
+
+rules:
+  document-start: disable
+  line-length:
+    max: 100
+  truthy:
+    # GitHub Actions uses `on:` as a key.
+    check-keys: false

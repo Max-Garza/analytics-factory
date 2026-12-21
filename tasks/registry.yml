@@ -1,0 +1,38 @@
+# Task folders, and where in each one the domain folders belong.
+# An empty list means the task is not organized by domain. Each folder directly inside a
+# 'source_folders' location is named after a source and declares its owner in ownership.yml.
+# 'source_documents', in either registry, lists files or folders an entry depends on.
+tasks:
+  data-ingestion:
+    domain_folders: []
+    source_folders:
+      - sources
+  data-modeling:
+    domain_folders:
+      - models/intermediate
+      - models/marts
+      - seeds
+    source_folders:
+      - models/staging
+    source_documents:
+      - _example-sops/engineering/sql-modeling.md
+  semantic-modeling:
+    domain_folders:
+      - model/cubes
+      - model/views
+  business-intelligence:
+    domain_folders:
+      - dashboards
+      - write-tools
+  data-analysis:
+    domain_folders:
+      - .
+  data-pulls:
+    domain_folders:
+      - .
+  predictive-modeling:
+    domain_folders:
+      - rule-engines
+  reverse-etl:
+    domain_folders:
+      - spreadsheets

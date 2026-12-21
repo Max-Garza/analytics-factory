@@ -1,0 +1,13 @@
+# The pipelines are not a Python package; this only declares what they need.
+[project]
+name = "reverse-etl"
+version = "0.1.0"
+description = "Artifacts delivered from the warehouse to consumers."
+requires-python = ">=3.12"
+dependencies = ["analytics-data", "openpyxl", "pandas"]
+
+[tool.uv]
+package = false
+
+[tool.uv.sources]
+analytics-data = { workspace = true }

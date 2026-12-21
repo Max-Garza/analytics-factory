@@ -1,0 +1,6 @@
+version: 2
+
+groups:
+  - name: hr
+    owner:
+      name: Owners of the hr domain in domains/registry.yml

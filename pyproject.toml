@@ -1,0 +1,84 @@
+[project]
+name = "analytics-monorepo"
+version = "0.1.0"
+description = "Demonstrates how to structure and scale an analytics monorepo."
+readme = "README.md"
+license = "MIT"
+requires-python = ">=3.12"
+dependencies = []
+
+# A task joins the workspace when it gets its own pyproject.toml.
+[tool.uv.workspace]
+members = [
+    "_data-generation",
+    "analytics-platform/libs/analytics_core",
+    "analytics-platform/libs/analytics_data",
+    "analytics-platform/libs/analytics_streamlit",
+    "business-intelligence",
+    "data-analysis",
+    "data-ingestion",
+    "data-modeling",
+    "data-pulls",
+    "predictive-modeling",
+    "reverse-etl",
+]
+
+[tool.uv.sources]
+analytics-core = { workspace = true }
+analytics-data = { workspace = true }
+analytics-streamlit = { workspace = true }
+business-intelligence = { workspace = true }
+data-analysis = { workspace = true }
+data-generation = { workspace = true }
+data-ingestion = { workspace = true }
+data-modeling = { workspace = true }
+data-pulls = { workspace = true }
+predictive-modeling = { workspace = true }
+reverse-etl = { workspace = true }
+
+[dependency-groups]
+dev = [
+    "analytics-core",
+    "analytics-data",
+    "analytics-streamlit",
+    "business-intelligence",
+    "data-analysis",
+    "data-generation",
+    "data-ingestion",
+    "data-modeling",
+    "data-pulls",
+    "predictive-modeling",
+    "pre-commit",
+    "pytest",
+    "reverse-etl",
+    "ruamel-yaml>=0.19.1",
+    "ruff",
+    "sqlfluff",
+    "tomlkit>=0.15.3",
+    "yamllint",
+]
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+
+[tool.ruff.lint]
+select = ["B", "D", "E", "F", "I", "N", "PTH", "SIM", "UP", "W"]
+
+[tool.ruff.lint.pydocstyle]
+convention = "google"
+
+[tool.sqlfluff.core]
+dialect = "duckdb"
+max_line_length = 100
+
+# tasks:begin
+[tool.sqlfluff.templater.jinja]
+load_macros_from_path = "data-modeling/macros"
+
+# tasks:end
+[tool.pytest.ini_options]
+# importlib mode lets different tasks reuse test file names.
+addopts = ["--import-mode=importlib", "--strict-markers"]
+# Platform scripts are not a package; this lets their tests import them.
+pythonpath = ["analytics-platform/scripts"]

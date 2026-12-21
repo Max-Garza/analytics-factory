@@ -1,0 +1,6 @@
+version: 2
+
+groups:
+  - name: master
+    owner:
+      name: Owners of the master domain in domains/registry.yml

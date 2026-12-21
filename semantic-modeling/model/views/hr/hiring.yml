@@ -1,0 +1,31 @@
+views:
+  - name: hiring
+    description: Applications, offers and hires by month applied, org unit, job and location.
+    meta:
+      primary_domain: hr
+    cubes:
+      - join_path: applications
+        includes:
+          - applied_month
+          - source_channel
+          - furthest_stage
+          - outcome
+          - count
+          - offers
+          - offers_accepted
+          - offers_declined
+          - offer_acceptance_rate
+          - hired
+          - time_to_hire_days
+      - join_path: applications.org_units
+        includes:
+          - org_unit_name
+          - department_name
+      - join_path: applications.jobs
+        includes:
+          - job_title
+          - job_family
+          - job_level
+      - join_path: applications.locations
+        includes:
+          - location_name

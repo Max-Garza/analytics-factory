@@ -1,0 +1,75 @@
+cubes:
+  - name: applications
+    description: >
+      The hiring funnel, one row per application. A person may apply several times, under
+      several candidate profiles, so these count applications and not people.
+    meta:
+      primary_domain: hr
+    sql: SELECT * FROM read_parquet('fct_application.parquet')
+    joins:
+      - name: org_units
+        relationship: many_to_one
+        sql: "{CUBE}.org_unit_code = {org_units}.org_unit_code"
+      - name: jobs
+        relationship: many_to_one
+        sql: "{CUBE}.job_code = {jobs}.job_code"
+      - name: locations
+        relationship: many_to_one
+        sql: "{CUBE}.location_code = {locations}.location_code"
+    dimensions:
+      - name: application_id
+        sql: application_id
+        type: string
+        primary_key: true
+        public: false
+      - name: applied_month
+        description: Month of the application, as its first day.
+        sql: "CAST({CUBE}.applied_month AS TIMESTAMP)"
+        type: time
+      - name: source_channel
+        description: Where the applicant came from.
+        sql: source_channel
+        type: string
+      - name: furthest_stage
+        description: The latest stage of the hiring process reached.
+        sql: furthest_stage
+        type: string
+      - name: outcome
+        description: >
+          hired, not_started (accepted, with no matching employee record), awaiting_start,
+          offer_declined, rejected, withdrawn or open.
+        sql: outcome
+        type: string
+    measures:
+      - name: count
+        description: Applications.
+        type: count
+      - name: offers
+        description: Applications that reached an offer.
+        type: count
+        filters:
+          - sql: "{CUBE}.offer_extended_at IS NOT NULL"
+      - name: offers_accepted
+        description: Offers accepted.
+        type: count
+        filters:
+          - sql: "{CUBE}.offer_accepted_at IS NOT NULL"
+      - name: offers_declined
+        description: Offers declined.
+        type: count
+        filters:
+          - sql: "{CUBE}.offer_declined_at IS NOT NULL"
+      - name: offer_acceptance_rate
+        description: Accepted offers divided by offers that have been accepted or declined.
+        sql: "1.0 * {offers_accepted} / NULLIF({offers_accepted} + {offers_declined}, 0)"
+        type: number
+        format: percent
+      - name: hired
+        description: Applications matched to an employee record.
+        type: count
+        filters:
+          - sql: "{CUBE}.outcome = 'hired'"
+      - name: time_to_hire_days
+        description: Average days from applying to the first day of work, for those hired.
+        sql: days_to_hire
+        type: avg

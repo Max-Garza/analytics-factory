@@ -1,0 +1,85 @@
+version: 2
+
+models:
+  - name: dim_org_unit
+    description: >
+      One row per org unit that has ever existed. Retired units are kept, because history and
+      any record without a mapped successor still use their codes.
+    config:
+      group: master
+      meta:
+        primary_domain: master
+    columns:
+      - name: org_unit_code
+        description: Business key used by other systems.
+        data_tests:
+          - unique
+          - not_null
+      - name: org_unit_name
+        description: Name of the unit.
+      - name: unit_type
+        description: company, department or team.
+      - name: is_retired
+        description: Whether the unit no longer exists.
+      - name: parent_org_unit_code
+        description: Latest parent unit; empty for the company.
+        data_tests:
+          - relationships:
+              arguments:
+                to: ref('dim_org_unit')
+                field: org_unit_code
+      - name: department_code
+        description: The department the unit is or belongs to; empty for the company.
+        data_tests:
+          - relationships:
+              arguments:
+                to: ref('dim_org_unit')
+                field: org_unit_code
+      - name: department_name
+        description: Name of that department.
+
+  - name: dim_location
+    description: One row per master location.
+    config:
+      group: master
+      meta:
+        primary_domain: master
+    columns:
+      - name: location_code
+        description: Business key.
+        data_tests:
+          - unique
+          - not_null
+      - name: location_name
+        description: Canonical name.
+      - name: is_remote
+        description: Whether staff there work remotely.
+
+  - name: dim_date
+    description: One row per day of the company calendar. Its last day is where the data ends.
+    config:
+      group: master
+      meta:
+        primary_domain: master
+    columns:
+      - name: date_day
+        description: The day.
+        data_tests:
+          - unique
+          - not_null
+      - name: calendar_year
+        description: Calendar year.
+      - name: calendar_quarter
+        description: Calendar quarter, 1 to 4.
+      - name: calendar_month
+        description: Month, 1 to 12.
+      - name: month_start
+        description: First day of the month.
+      - name: is_month_end
+        description: Whether this is the last day of its month.
+      - name: weekday_name
+        description: Day of the week.
+      - name: is_weekend
+        description: Saturday or Sunday.
+      - name: is_company_holiday
+        description: Company-wide day off.

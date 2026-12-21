@@ -1,0 +1,33 @@
+cubes:
+  - name: org_units
+    description: Every org unit that has ever existed, retired ones included.
+    meta:
+      primary_domain: master
+    sql: SELECT * FROM read_parquet('dim_org_unit.parquet')
+    dimensions:
+      - name: org_unit_code
+        description: Business key used by other systems.
+        sql: org_unit_code
+        type: string
+        primary_key: true
+        public: true
+      - name: org_unit_name
+        description: Name of the org unit.
+        sql: org_unit_name
+        type: string
+      - name: unit_type
+        description: company, department or team.
+        sql: unit_type
+        type: string
+      - name: department_name
+        description: Department the unit is or belongs to.
+        sql: department_name
+        type: string
+      - name: is_retired
+        description: Whether the unit no longer exists.
+        sql: is_retired
+        type: boolean
+    measures:
+      - name: count
+        description: Number of org units, retired ones included.
+        type: count

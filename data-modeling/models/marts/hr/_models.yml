@@ -1,0 +1,394 @@
+version: 2
+
+models:
+  - name: dim_job
+    description: One row per job, with its pay band.
+    config:
+      group: hr
+      meta:
+        primary_domain: hr
+    columns:
+      - name: job_code
+        description: Job identifier.
+        data_tests:
+          - unique
+          - not_null
+      - name: job_title
+        description: Title.
+      - name: job_family
+        description: Group of related jobs.
+      - name: job_level
+        description: 1 (entry) to 4 (lead).
+      - name: pay_band_min
+        description: Lowest annual salary of the band.
+      - name: pay_band_max
+        description: Highest annual salary of the band.
+
+  - name: dim_employee
+    description: One row per employment record. Someone who returns has more than one.
+    config:
+      group: hr
+      meta:
+        primary_domain: hr
+    columns:
+      - name: employee_id
+        description: Identifier of the employment record.
+        data_tests:
+          - unique
+          - not_null
+      - name: hire_date
+        description: First day of this employment.
+      - name: termination_date
+        description: Last day employed; empty while employed.
+      - name: is_active
+        description: Still employed at the end of the data.
+      - name: org_unit_code
+        description: Latest org unit; a mapped retired code is replaced by its successor.
+        data_tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('dim_org_unit')
+                field: org_unit_code
+      - name: job_code
+        description: Latest job.
+        data_tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('dim_job')
+                field: job_code
+      - name: location_code
+        description: Latest location.
+        data_tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('dim_location')
+                field: location_code
+      - name: manager_employee_id
+        description: Latest manager; empty for managers.
+        data_tests:
+          - relationships:
+              arguments:
+                to: ref('dim_employee')
+                field: employee_id
+      - name: application_id
+        description: Accepted application that led to this record; empty if none was matched.
+        data_tests:
+          - relationships:
+              arguments:
+                to: ref('fct_application')
+                field: application_id
+          - unique
+
+  - name: fct_employee_month
+    description: One row per employment record and month employed, from the start of the calendar.
+    config:
+      group: hr
+      meta:
+        primary_domain: hr
+    data_tests:
+      - unique_combination:
+          arguments:
+            columns: [employee_id, month_start]
+    columns:
+      - name: employee_id
+        description: Employment record.
+        data_tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('dim_employee')
+                field: employee_id
+      - name: month_start
+        description: First day of the month.
+        data_tests:
+          - relationships:
+              arguments:
+                to: ref('dim_date')
+                field: date_day
+          - not_null
+      - name: org_unit_code
+        description: Org unit at month end, or on the last day employed.
+        data_tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('dim_org_unit')
+                field: org_unit_code
+      - name: job_code
+        description: Job at the same date.
+        data_tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('dim_job')
+                field: job_code
+      - name: location_code
+        description: Location at the same date.
+        data_tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('dim_location')
+                field: location_code
+      - name: is_active_at_month_end
+        description: Employed on the last day of the month.
+      - name: is_hire
+        description: Hired during the month.
+      - name: is_exit
+        description: Left during the month.
+      - name: is_voluntary_exit
+        description: Left during the month, by choice.
+
+  - name: fct_termination
+    description: One row per ended employment.
+    config:
+      group: hr
+      meta:
+        primary_domain: hr
+    columns:
+      - name: employee_id
+        description: Employment record that ended.
+        data_tests:
+          - unique
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('dim_employee')
+                field: employee_id
+      - name: termination_date
+        description: Last day employed.
+        data_tests:
+          - not_null
+      - name: month_start
+        description: Month of that day.
+        data_tests:
+          - relationships:
+              arguments:
+                to: ref('dim_date')
+                field: date_day
+      - name: termination_type
+        description: voluntary or involuntary.
+      - name: reason_code
+        description: Reason recorded; often empty or vague.
+      - name: tenure_months
+        description: Month boundaries passed since hire.
+      - name: org_unit_code
+        description: Org unit on the last day.
+        data_tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('dim_org_unit')
+                field: org_unit_code
+      - name: job_code
+        description: Job on the last day.
+        data_tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('dim_job')
+                field: job_code
+      - name: location_code
+        description: Location on the last day.
+        data_tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('dim_location')
+                field: location_code
+
+  - name: fct_application
+    description: One row per application, with the stages it reached and how it ended.
+    config:
+      group: hr
+      meta:
+        primary_domain: hr
+    columns:
+      - name: application_id
+        description: Application identifier.
+        data_tests:
+          - unique
+          - not_null
+      - name: candidate_id
+        description: Candidate profile; one person may have several.
+      - name: requisition_id
+        description: Position applied for.
+      - name: org_unit_code
+        description: Hiring org unit; a mapped retired code is replaced by its successor.
+        data_tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('dim_org_unit')
+                field: org_unit_code
+      - name: job_code
+        description: Job being hired.
+        data_tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('dim_job')
+                field: job_code
+      - name: location_code
+        description: Location of the position.
+        data_tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('dim_location')
+                field: location_code
+      - name: source_channel
+        description: Where the applicant came from.
+      - name: applied_at
+        description: When they applied.
+      - name: applied_month
+        description: First day of that month.
+      - name: furthest_stage
+        description: The latest stage of the hiring process reached.
+      - name: outcome
+        description: >
+          hired, not_started (accepted, with no matching employee record), awaiting_start,
+          offer_declined, rejected, withdrawn or open.
+        data_tests:
+          - not_null
+      - name: screened_at
+        description: When screened.
+      - name: interview_scheduled_at
+        description: When the interview was scheduled.
+      - name: interviewed_at
+        description: When interviewed.
+      - name: offer_extended_at
+        description: When an offer was made.
+      - name: offer_accepted_at
+        description: When it was accepted.
+      - name: offer_declined_at
+        description: When it was declined.
+      - name: rejected_at
+        description: When rejected.
+      - name: withdrawn_at
+        description: When the candidate withdrew.
+      - name: offer_start_date
+        description: Proposed first day.
+      - name: employee_id
+        description: Employment record, when matched.
+        data_tests:
+          - relationships:
+              arguments:
+                to: ref('dim_employee')
+                field: employee_id
+          - unique
+      - name: hire_date
+        description: First day of that employment.
+      - name: days_to_hire
+        description: Days from applying to the first day of work.
+
+  - name: fct_job_assignment
+    description: >
+      One row per job state of an employment record. A state applies on a date from
+      effective_date up to, not including, next_effective_date. Org unit codes are resolved to
+      successors as elsewhere.
+    config:
+      group: hr
+      meta:
+        primary_domain: hr
+    columns:
+      - name: assignment_id
+        description: Identifier of the change.
+        data_tests:
+          - unique
+          - not_null
+      - name: employee_id
+        description: Employment record.
+        data_tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('dim_employee')
+                field: employee_id
+      - name: effective_date
+        description: When the state began.
+        data_tests:
+          - not_null
+      - name: next_effective_date
+        description: When the next state began; empty for the latest.
+      - name: entered_date
+        description: When it was typed into the system, which can be weeks later.
+        data_tests:
+          - not_null
+      - name: org_unit_code
+        description: Org unit.
+        data_tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('dim_org_unit')
+                field: org_unit_code
+      - name: job_code
+        description: Job.
+        data_tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('dim_job')
+                field: job_code
+      - name: location_code
+        description: Location.
+        data_tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('dim_location')
+                field: location_code
+      - name: manager_employee_id
+        description: Manager; empty for managers.
+        data_tests:
+          - relationships:
+              arguments:
+                to: ref('dim_employee')
+                field: employee_id
+      - name: change_reason
+        description: hire, promotion, manager_change or reorganization.
+
+  - name: fct_compensation
+    description: >
+      One row per salary of an employment record. Sensitive: published files have no access
+      control, which is acceptable only because this data is synthetic.
+    config:
+      group: hr
+      meta:
+        primary_domain: hr
+    columns:
+      - name: compensation_id
+        description: Identifier of the entry.
+        data_tests:
+          - unique
+          - not_null
+      - name: employee_id
+        description: Employment record.
+        data_tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('dim_employee')
+                field: employee_id
+      - name: effective_date
+        description: When the salary took effect.
+        data_tests:
+          - not_null
+      - name: next_effective_date
+        description: When the next salary took effect; empty for the latest.
+      - name: entered_date
+        description: When it was typed into the system.
+        data_tests:
+          - not_null
+      - name: annual_salary
+        description: Yearly salary in whole currency units.
+        data_tests:
+          - not_null
+      - name: currency
+        description: Currency code.
+      - name: change_reason
+        description: hire, promotion or annual_review.

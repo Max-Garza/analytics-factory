@@ -1,0 +1,8 @@
+# Read when an app is started from the repository root. Apps have no authentication, so they
+# accept connections from this machine only.
+[server]
+address = "127.0.0.1"
+showEmailPrompt = false
+
+[browser]
+gatherUsageStats = false

@@ -1,0 +1,76 @@
+cubes:
+  - name: workforce
+    description: >
+      Headcount, hires and exits by month. Built on one row per employment record and month
+      employed, so someone who returned has rows under more than one record.
+    meta:
+      primary_domain: hr
+    sql: SELECT * FROM read_parquet('fct_employee_month.parquet')
+    joins:
+      - name: org_units
+        relationship: many_to_one
+        sql: "{CUBE}.org_unit_code = {org_units}.org_unit_code"
+      - name: jobs
+        relationship: many_to_one
+        sql: "{CUBE}.job_code = {jobs}.job_code"
+      - name: locations
+        relationship: many_to_one
+        sql: "{CUBE}.location_code = {locations}.location_code"
+    dimensions:
+      - name: id
+        sql: "{CUBE}.employee_id || '|' || CAST({CUBE}.month_start AS VARCHAR)"
+        type: string
+        primary_key: true
+        public: false
+      - name: month
+        description: The month, as its first day. Data ends with the last month of the calendar.
+        sql: "CAST({CUBE}.month_start AS TIMESTAMP)"
+        type: time
+    measures:
+      - name: months
+        sql: month_start
+        type: count_distinct
+        public: false
+      - name: active_months
+        type: count
+        filters:
+          - sql: "{CUBE}.is_active_at_month_end"
+        public: false
+      - name: headcount
+        description: >
+          Employees at month end. Over more than one month, the average of the month ends in
+          which the group had anyone. Group by month for exact counts.
+        sql: "1.0 * {active_months} / NULLIF({months}, 0)"
+        type: number
+      - name: hires
+        description: Employment records that started.
+        type: count
+        filters:
+          - sql: "{CUBE}.is_hire"
+      - name: exits
+        description: Employment records that ended.
+        type: count
+        filters:
+          - sql: "{CUBE}.is_exit"
+      - name: voluntary_exits
+        description: Exits the employee chose.
+        type: count
+        filters:
+          - sql: "{CUBE}.is_voluntary_exit"
+      - name: involuntary_exits
+        description: Exits the company chose.
+        type: count
+        filters:
+          - sql: "{CUBE}.is_exit AND NOT {CUBE}.is_voluntary_exit"
+      - name: attrition_rate
+        description: >
+          Exits divided by headcount for the period queried. Not annualized: a year's figure is
+          an annual rate, a month's figure a monthly one.
+        sql: "1.0 * {exits} / NULLIF({headcount}, 0)"
+        type: number
+        format: percent
+      - name: voluntary_attrition_rate
+        description: Voluntary exits divided by headcount for the period queried. Not annualized.
+        sql: "1.0 * {voluntary_exits} / NULLIF({headcount}, 0)"
+        type: number
+        format: percent

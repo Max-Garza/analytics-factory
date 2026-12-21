@@ -1,0 +1,11 @@
+# SQLFluff does not read .gitignore, so skip installed packages and build output here.
+.venv/
+venv/
+build/
+dist/
+node_modules/
+.cubestore/
+# tasks:begin
+data-modeling/target/
+# tasks:end
+data/

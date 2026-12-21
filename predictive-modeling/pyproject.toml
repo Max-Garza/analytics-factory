@@ -1,0 +1,13 @@
+# The engines are not a Python package; this only declares what they need.
+[project]
+name = "predictive-modeling"
+version = "0.1.0"
+description = "Components behind predictions."
+requires-python = ">=3.12"
+dependencies = ["analytics-data", "pandas"]
+
+[tool.uv]
+package = false
+
+[tool.uv.sources]
+analytics-data = { workspace = true }

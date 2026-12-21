@@ -1,0 +1,28 @@
+views:
+  - name: workforce_overview
+    description: Headcount, hires, exits and attrition by month, org unit, job and location.
+    meta:
+      primary_domain: hr
+    cubes:
+      - join_path: workforce
+        includes:
+          - month
+          - headcount
+          - hires
+          - exits
+          - voluntary_exits
+          - involuntary_exits
+          - attrition_rate
+          - voluntary_attrition_rate
+      - join_path: workforce.org_units
+        includes:
+          - org_unit_name
+          - department_name
+      - join_path: workforce.jobs
+        includes:
+          - job_title
+          - job_family
+          - job_level
+      - join_path: workforce.locations
+        includes:
+          - location_name

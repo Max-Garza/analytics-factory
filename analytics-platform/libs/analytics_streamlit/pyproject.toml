@@ -1,0 +1,10 @@
+[project]
+name = "analytics-streamlit"
+version = "0.1.0"
+description = "What every Streamlit app shares: loading once and saving in bulk."
+requires-python = ">=3.12"
+dependencies = ["pandas", "streamlit"]
+
+[build-system]
+requires = ["uv_build>=0.9,<0.10"]
+build-backend = "uv_build"

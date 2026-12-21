@@ -1,0 +1,14 @@
+views:
+  - name: organization
+    description: The org units of the company and the departments they belong to.
+    meta:
+      primary_domain: master
+    cubes:
+      - join_path: org_units
+        includes:
+          - count
+          - org_unit_code
+          - org_unit_name
+          - unit_type
+          - department_name
+          - is_retired

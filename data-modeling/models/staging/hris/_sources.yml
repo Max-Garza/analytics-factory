@@ -1,0 +1,11 @@
+version: 2
+
+sources:
+  - name: hris
+    schema: raw_hris
+    tables:
+      - name: employee
+      - name: job_profile
+      - name: job_assignment
+      - name: compensation
+      - name: termination

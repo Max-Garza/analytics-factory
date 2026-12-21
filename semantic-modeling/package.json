@@ -1,0 +1,14 @@
+{
+  "name": "semantic-modeling",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Cube semantic layer over the published marts.",
+  "engines": {
+    "node": ">=20"
+  },
+  "devDependencies": {
+    "@cubejs-backend/duckdb-driver": "1.8.41",
+    "@cubejs-backend/server": "1.8.41",
+    "@cubejs-backend/shared": "1.8.41"
+  }
+}

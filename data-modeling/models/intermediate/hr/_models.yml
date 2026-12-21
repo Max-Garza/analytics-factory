@@ -1,0 +1,56 @@
+version: 2
+
+models:
+  - name: int_hire_match
+    description: Each accepted offer and the employment record it led to, if one is found.
+    config:
+      group: hr
+      meta:
+        primary_domain: hr
+    columns:
+      - name: application_id
+        data_tests:
+          - unique
+          - not_null
+      - name: employee_id
+        description: >
+          Empty if no record matches, or more than one does. The name rule relies on the start
+          date being recorded identically in both systems.
+        data_tests:
+          - unique
+
+  - name: int_assignment_history
+    description: Job history with the period each state was in force.
+    config:
+      group: hr
+      meta:
+        primary_domain: hr
+    columns:
+      - name: assignment_id
+        data_tests:
+          - unique
+          - not_null
+
+  - name: int_employment
+    description: Each employment record with its exit, if any.
+    config:
+      group: hr
+      meta:
+        primary_domain: hr
+    columns:
+      - name: employee_id
+        data_tests:
+          - unique
+          - not_null
+
+  - name: int_application_stage
+    description: When each application first reached each stage.
+    config:
+      group: hr
+      meta:
+        primary_domain: hr
+    columns:
+      - name: application_id
+        data_tests:
+          - unique
+          - not_null

@@ -1,0 +1,9 @@
+path: landing/mdm
+tables:
+  - hub_org_unit
+  - sat_org_unit
+  - link_org_unit_parent
+  - sat_org_unit_parent
+  - hub_location
+  - sat_location
+  - calendar

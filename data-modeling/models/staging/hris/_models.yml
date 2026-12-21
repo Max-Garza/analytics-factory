@@ -1,0 +1,58 @@
+version: 2
+
+models:
+  - name: stg_hris__employee
+    description: One row per employment record.
+    config:
+      group: hr
+      meta:
+        primary_domain: hr
+    columns:
+      - name: employee_id
+        data_tests:
+          - unique
+          - not_null
+  - name: stg_hris__job_profile
+    description: Jobs and their pay bands.
+    config:
+      group: hr
+      meta:
+        primary_domain: hr
+    columns:
+      - name: job_code
+        data_tests:
+          - unique
+          - not_null
+  - name: stg_hris__job_assignment
+    description: Effective-dated job history.
+    config:
+      group: hr
+      meta:
+        primary_domain: hr
+    columns:
+      - name: assignment_id
+        data_tests:
+          - unique
+          - not_null
+  - name: stg_hris__compensation
+    description: Effective-dated salary history.
+    config:
+      group: hr
+      meta:
+        primary_domain: hr
+    columns:
+      - name: compensation_id
+        data_tests:
+          - unique
+          - not_null
+  - name: stg_hris__termination
+    description: One row per ended employment.
+    config:
+      group: hr
+      meta:
+        primary_domain: hr
+    columns:
+      - name: employee_id
+        data_tests:
+          - unique
+          - not_null

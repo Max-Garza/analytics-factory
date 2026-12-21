@@ -1,0 +1,98 @@
+version: 2
+
+models:
+  - name: stg_mdm__hub_org_unit
+    description: One row for every org unit that has ever existed.
+    config:
+      group: master
+      meta:
+        primary_domain: master
+    columns:
+      - name: org_unit_hk
+        data_tests:
+          - unique
+          - not_null
+  - name: stg_mdm__sat_org_unit
+    description: Org unit attributes over time.
+    config:
+      group: master
+      meta:
+        primary_domain: master
+    data_tests:
+      - unique_combination:
+          arguments:
+            columns: [org_unit_hk, load_date]
+    columns:
+      - name: org_unit_hk
+        data_tests:
+          - not_null
+      - name: load_date
+        data_tests:
+          - not_null
+  - name: stg_mdm__link_org_unit_parent
+    description: Each child and parent pairing that has existed.
+    config:
+      group: master
+      meta:
+        primary_domain: master
+    columns:
+      - name: org_parent_hk
+        data_tests:
+          - unique
+          - not_null
+  - name: stg_mdm__sat_org_unit_parent
+    description: When each pairing was in force.
+    config:
+      group: master
+      meta:
+        primary_domain: master
+    data_tests:
+      - unique_combination:
+          arguments:
+            columns: [org_parent_hk, effective_from]
+    columns:
+      - name: org_parent_hk
+        data_tests:
+          - not_null
+      - name: effective_from
+        data_tests:
+          - not_null
+  - name: stg_mdm__hub_location
+    description: One row for every location.
+    config:
+      group: master
+      meta:
+        primary_domain: master
+    columns:
+      - name: location_hk
+        data_tests:
+          - unique
+          - not_null
+  - name: stg_mdm__sat_location
+    description: Location attributes.
+    config:
+      group: master
+      meta:
+        primary_domain: master
+    data_tests:
+      - unique_combination:
+          arguments:
+            columns: [location_hk, load_date]
+    columns:
+      - name: location_hk
+        data_tests:
+          - not_null
+      - name: load_date
+        data_tests:
+          - not_null
+  - name: stg_mdm__calendar
+    description: One row per day.
+    config:
+      group: master
+      meta:
+        primary_domain: master
+    columns:
+      - name: date_day
+        data_tests:
+          - unique
+          - not_null

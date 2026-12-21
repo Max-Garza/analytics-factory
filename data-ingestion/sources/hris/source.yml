@@ -1,0 +1,7 @@
+path: landing/hris
+tables:
+  - employee
+  - job_profile
+  - job_assignment
+  - compensation
+  - termination

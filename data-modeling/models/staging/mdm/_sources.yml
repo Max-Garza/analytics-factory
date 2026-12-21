@@ -1,0 +1,13 @@
+version: 2
+
+sources:
+  - name: mdm
+    schema: raw_mdm
+    tables:
+      - name: hub_org_unit
+      - name: sat_org_unit
+      - name: link_org_unit_parent
+      - name: sat_org_unit_parent
+      - name: hub_location
+      - name: sat_location
+      - name: calendar

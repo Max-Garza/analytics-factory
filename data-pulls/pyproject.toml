@@ -1,0 +1,13 @@
+# The pulls are not a Python package; this only declares what they need.
+[project]
+name = "data-pulls"
+version = "0.1.0"
+description = "Custom data requests that involve no analysis."
+requires-python = ">=3.12"
+dependencies = ["analytics-data", "duckdb"]
+
+[tool.uv]
+package = false
+
+[tool.uv.sources]
+analytics-data = { workspace = true }

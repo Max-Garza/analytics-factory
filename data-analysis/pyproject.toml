@@ -1,0 +1,13 @@
+# The analyses are not a Python package; this only declares what they need.
+[project]
+name = "data-analysis"
+version = "0.1.0"
+description = "One-off statistical analysis and BI investigations."
+requires-python = ">=3.12"
+dependencies = ["analytics-data", "matplotlib", "pandas"]
+
+[tool.uv]
+package = false
+
+[tool.uv.sources]
+analytics-data = { workspace = true }

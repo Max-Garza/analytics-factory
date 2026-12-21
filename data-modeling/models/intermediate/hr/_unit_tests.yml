@@ -1,0 +1,144 @@
+version: 2
+
+unit_tests:
+  - name: hire_matching_rules
+    description: Email first, then name and start date, and nothing when two records fit.
+    model: int_hire_match
+    given:
+      - input: ref('stg_ats__application')
+        rows:
+          - {application_id: A1, candidate_id: C1, current_status: offer_accepted,
+             offer_start_date: 2024-03-01}
+          - {application_id: A2, candidate_id: C2, current_status: offer_accepted,
+             offer_start_date: 2024-03-01}
+          - {application_id: A3, candidate_id: C3, current_status: offer_accepted,
+             offer_start_date: 2024-03-01}
+          - {application_id: A4, candidate_id: C4, current_status: offer_accepted,
+             offer_start_date: 2024-03-01}
+          - {application_id: A5, candidate_id: C5, current_status: rejected,
+             offer_start_date: null}
+      - input: ref('stg_ats__candidate')
+        rows:
+          - {candidate_id: C1, first_name: Ana, last_name: Orr, email: ana@example.com}
+          - {candidate_id: C2, first_name: Ben, last_name: Ash, email: ben@example.com}
+          - {candidate_id: C3, first_name: Cal, last_name: Fen, email: cal@example.com}
+          - {candidate_id: C4, first_name: Dee, last_name: Kay, email: dee@example.com}
+          - {candidate_id: C5, first_name: Eli, last_name: Roe, email: eli@example.com}
+      - input: ref('stg_hris__employee')
+        rows:
+          # Same email, another name and start date.
+          - {employee_id: E1, first_name: Anna, last_name: Orr,
+             personal_email: ANA@example.com, hire_date: 2024-03-04}
+          # No email, so name and start date.
+          - {employee_id: E2, first_name: Ben, last_name: Ash, personal_email: null,
+             hire_date: 2024-03-01}
+          # Two records fit Cal, so neither is taken.
+          - {employee_id: E3, first_name: Cal, last_name: Fen, personal_email: null,
+             hire_date: 2024-03-01}
+          - {employee_id: E4, first_name: Cal, last_name: Fen, personal_email: null,
+             hire_date: 2024-03-01}
+          # Same name, another start date: Dee never started.
+          - {employee_id: E5, first_name: Dee, last_name: Kay, personal_email: null,
+             hire_date: 2022-01-10}
+    expect:
+      rows:
+        - {application_id: A1, employee_id: E1, match_method: email}
+        - {application_id: A2, employee_id: E2, match_method: name_and_start_date}
+        - {application_id: A3, employee_id: null, match_method: null}
+        - {application_id: A4, employee_id: null, match_method: null}
+
+  - name: retired_codes_are_replaced_from_retirement
+    description: Only a mapped code, and only on states that began once the unit was retired.
+    model: int_assignment_history
+    given:
+      - input: ref('stg_hris__job_assignment')
+        rows:
+          - {assignment_id: A1, employee_id: E1, effective_date: 2024-03-31,
+             org_unit_code: OLD, location_text: here}
+          - {assignment_id: A2, employee_id: E1, effective_date: 2024-04-01,
+             org_unit_code: OLD, location_text: here}
+          - {assignment_id: A3, employee_id: E2, effective_date: 2024-05-01,
+             org_unit_code: UNMAPPED, location_text: here}
+      - input: ref('int_location_alias')
+        rows:
+          - {location_text: here, location_code: L1}
+      - input: ref('int_org_unit_successor')
+        rows:
+          - {retired_org_unit_code: OLD, successor_org_unit_code: NEW, retired_date: 2024-04-01}
+    expect:
+      rows:
+        - {assignment_id: A1, org_unit_code: OLD, recorded_org_unit_code: OLD}
+        - {assignment_id: A2, org_unit_code: NEW, recorded_org_unit_code: OLD}
+        - {assignment_id: A3, org_unit_code: UNMAPPED, recorded_org_unit_code: UNMAPPED}
+
+  - name: requisitions_are_attributed_to_successors
+    description: The date the requisition opened decides, not the date of the application.
+    model: fct_application
+    given:
+      - input: ref('dim_date')
+        rows:
+          - {date_day: 2026-11-30}
+      - input: ref('stg_ats__application')
+        rows:
+          - {application_id: A1, requisition_id: R1}
+          - {application_id: A2, requisition_id: R2}
+          - {application_id: A3, requisition_id: R3}
+      - input: ref('stg_ats__requisition')
+        rows:
+          - {requisition_id: R1, org_unit_code: OLD, opened_date: 2024-03-31,
+             location_text: here}
+          - {requisition_id: R2, org_unit_code: OLD, opened_date: 2024-04-01,
+             location_text: here}
+          - {requisition_id: R3, org_unit_code: UNMAPPED, opened_date: 2024-05-01,
+             location_text: here}
+      - input: ref('int_location_alias')
+        rows:
+          - {location_text: here, location_code: L1}
+      - input: ref('int_org_unit_successor')
+        rows:
+          - {retired_org_unit_code: OLD, successor_org_unit_code: NEW, retired_date: 2024-04-01}
+      - input: ref('int_application_stage')
+        rows: []
+      - input: ref('int_hire_match')
+        rows: []
+      - input: ref('int_employment')
+        rows: []
+    expect:
+      rows:
+        - {application_id: A1, org_unit_code: OLD}
+        - {application_id: A2, org_unit_code: NEW}
+        - {application_id: A3, org_unit_code: UNMAPPED}
+
+  - name: the_later_of_two_salaries_on_one_day_applies
+    description: A review and a promotion can take effect together.
+    model: fct_compensation
+    given:
+      - input: ref('stg_hris__compensation')
+        rows:
+          - {compensation_id: C2, employee_id: E1, effective_date: 2024-04-01}
+          - {compensation_id: C1, employee_id: E1, effective_date: 2024-04-01}
+          - {compensation_id: C3, employee_id: E1, effective_date: 2025-04-01}
+    expect:
+      rows:
+        # An empty interval, so it never applies.
+        - {compensation_id: C1, next_effective_date: 2024-04-01}
+        - {compensation_id: C2, next_effective_date: 2025-04-01}
+        - {compensation_id: C3, next_effective_date: null}
+
+  - name: the_later_of_two_job_changes_on_one_day_applies
+    description: The same rule for job states.
+    model: int_assignment_history
+    given:
+      - input: ref('stg_hris__job_assignment')
+        rows:
+          - {assignment_id: A2, employee_id: E1, effective_date: 2024-05-01, location_text: here}
+          - {assignment_id: A1, employee_id: E1, effective_date: 2024-05-01, location_text: here}
+      - input: ref('int_location_alias')
+        rows:
+          - {location_text: here, location_code: L1}
+      - input: ref('int_org_unit_successor')
+        rows: []
+    expect:
+      rows:
+        - {assignment_id: A1, next_effective_date: 2024-05-01}
+        - {assignment_id: A2, next_effective_date: null}

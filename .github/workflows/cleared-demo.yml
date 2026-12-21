@@ -1,0 +1,57 @@
+name: cleared demo
+
+# Follows the steps of someone starting their own repository from this one, on a checkout that
+# is thrown away. Clearing the demo removes this file, as there is then nothing left to clear.
+on:
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  # Neither job is a required check: a cleared copy would wait for it forever.
+  cleared-demo:
+    runs-on: ubuntu-latest
+    steps:
+      # The same setup as check.yml; a test compares them.
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v10.4.2
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: semantic-modeling/package-lock.json
+      - run: uv sync --locked
+      - run: npm ci --prefix semantic-modeling
+      - run: uv run python analytics-platform/scripts/manage.py demo clear --yes
+      - run: >-
+          uv run python analytics-platform/scripts/manage.py domain onboard made-up
+          --name "Made up" --description "Stands in for a new owner's first domain."
+          --business-owner "Nobody" "No Body" nobody@example.com
+          --code-owner @nobody
+      - run: uv run python analytics-platform/scripts/check.py
+  cleared-tasks:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v10.4.2
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: semantic-modeling/package-lock.json
+      - run: uv sync --locked
+      - run: npm ci --prefix semantic-modeling
+      - run: uv run python analytics-platform/scripts/manage.py demo clear --tasks --yes
+      - run: uv lock
+      - run: uv sync --locked
+      - run: >-
+          uv run python analytics-platform/scripts/manage.py domain onboard made-up
+          --name "Made up" --description "Stands in for a new owner's first domain."
+          --business-owner "Nobody" "No Body" nobody@example.com
+          --code-owner @nobody
+      - run: >-
+          uv run python analytics-platform/scripts/manage.py task onboard made-up-work
+          --description "Stands in for a new owner's first task."
+      - run: uv run python analytics-platform/scripts/check.py

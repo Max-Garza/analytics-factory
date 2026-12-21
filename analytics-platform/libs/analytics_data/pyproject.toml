@@ -1,0 +1,13 @@
+[project]
+name = "analytics-data"
+version = "0.1.0"
+description = "How every consumer reads published marts and queries Cube."
+requires-python = ">=3.12"
+dependencies = ["analytics-core", "duckdb", "pandas"]
+
+[tool.uv.sources]
+analytics-core = { workspace = true }
+
+[build-system]
+requires = ["uv_build>=0.9,<0.10"]
+build-backend = "uv_build"

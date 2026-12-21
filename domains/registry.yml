@@ -1,0 +1,26 @@
+# Domains of the business. Add and remove entries with analytics-platform/scripts/manage.py.
+# Business owners are people to contact: role, name and email. Code owners are GitHub handles.
+platform_owners:
+  - "@Max-Garza"
+domains:
+  master:
+    name: Master data
+    description: Master data and business concepts shared across domains.
+    business_owners:
+      - role: Data governance lead
+        name: Sam Sample
+        email: sam.sample@example.com
+    code_owners:
+      - "@Max-Garza"
+    reserved: true
+  hr:
+    name: Human resources
+    description: Recruiting, employee records, attrition and headcount.
+    business_owners:
+      - role: Head of People
+        name: Jordan Example
+        email: jordan.example@example.com
+    code_owners:
+      - "@Max-Garza"
+    source_documents:
+      - _example-sops/hr

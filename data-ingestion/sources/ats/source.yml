@@ -1,0 +1,6 @@
+path: landing/ats
+tables:
+  - candidate
+  - requisition
+  - application
+  - application_event

@@ -1,0 +1,29 @@
+cubes:
+  - name: jobs
+    description: Jobs and their pay bands.
+    meta:
+      primary_domain: hr
+    sql: SELECT * FROM read_parquet('dim_job.parquet')
+    dimensions:
+      - name: job_code
+        description: Job identifier.
+        sql: job_code
+        type: string
+        primary_key: true
+        public: true
+      - name: job_title
+        description: Job title.
+        sql: job_title
+        type: string
+      - name: job_family
+        description: Group of related jobs.
+        sql: job_family
+        type: string
+      - name: job_level
+        description: 1 (entry) to 4 (lead).
+        sql: job_level
+        type: number
+    measures:
+      - name: count
+        description: Number of jobs.
+        type: count

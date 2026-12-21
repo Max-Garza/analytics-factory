@@ -1,0 +1,34 @@
+version: 2
+
+seeds:
+  - name: org_unit_successor
+    description: >
+      Which active team replaced each retired org unit. Stewards maintain it with the org
+      mapping write tool. A unit without a row has no known successor.
+    config:
+      group: master
+      meta:
+        primary_domain: master
+      column_types:
+        retired_org_unit_code: varchar
+        successor_org_unit_code: varchar
+    columns:
+      - name: retired_org_unit_code
+        description: A unit that no longer exists.
+        data_tests:
+          - unique
+          - not_null
+          - org_unit_matches:
+              name: mapped_unit_is_retired
+              arguments:
+                units: ref('int_org_unit')
+                condition: unit.is_retired
+      - name: successor_org_unit_code
+        description: The team that replaced it.
+        data_tests:
+          - not_null
+          - org_unit_matches:
+              name: successor_is_an_active_team
+              arguments:
+                units: ref('int_org_unit')
+                condition: unit.unit_type = 'team' and not unit.is_retired

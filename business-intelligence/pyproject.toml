@@ -1,0 +1,15 @@
+# The apps are not a Python package; this only declares what they need.
+[project]
+name = "business-intelligence"
+version = "0.1.0"
+description = "Streamlit dashboards and write tools."
+requires-python = ">=3.12"
+dependencies = ["analytics-core", "analytics-data", "analytics-streamlit", "pandas", "streamlit"]
+
+[tool.uv]
+package = false
+
+[tool.uv.sources]
+analytics-core = { workspace = true }
+analytics-data = { workspace = true }
+analytics-streamlit = { workspace = true }

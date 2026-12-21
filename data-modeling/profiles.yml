@@ -1,0 +1,8 @@
+# Holds no secrets. The pipeline sets the variable; by hand, run dbt from this folder.
+analytics:
+  target: local
+  outputs:
+    local:
+      type: duckdb
+      path: "{{ env_var('ANALYTICS_WAREHOUSE', '../data/warehouse.duckdb') }}"
+      threads: 4

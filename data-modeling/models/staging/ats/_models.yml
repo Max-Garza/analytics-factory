@@ -1,0 +1,47 @@
+version: 2
+
+models:
+  - name: stg_ats__candidate
+    description: One row per candidate profile.
+    config:
+      group: hr
+      meta:
+        primary_domain: hr
+    columns:
+      - name: candidate_id
+        data_tests:
+          - unique
+          - not_null
+  - name: stg_ats__requisition
+    description: A request to fill one position.
+    config:
+      group: hr
+      meta:
+        primary_domain: hr
+    columns:
+      - name: requisition_id
+        data_tests:
+          - unique
+          - not_null
+  - name: stg_ats__application
+    description: One candidate applying to one requisition.
+    config:
+      group: hr
+      meta:
+        primary_domain: hr
+    columns:
+      - name: application_id
+        data_tests:
+          - unique
+          - not_null
+  - name: stg_ats__application_event
+    description: Activity log of application stages.
+    config:
+      group: hr
+      meta:
+        primary_domain: hr
+    columns:
+      - name: event_id
+        data_tests:
+          - unique
+          - not_null

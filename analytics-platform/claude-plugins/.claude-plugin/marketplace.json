@@ -1,0 +1,14 @@
+{
+  "name": "analytics-monorepo",
+  "description": "Plugins that ship with this repository.",
+  "owner": {
+    "name": "Analytics platform"
+  },
+  "plugins": [
+    {
+      "name": "platform",
+      "source": "./platform",
+      "description": "Onboard, edit, delete and sync the repository's domains and tasks."
+    }
+  ]
+}

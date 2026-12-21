@@ -1,0 +1,16 @@
+# Early feedback only; CI and branch protection are what enforce these.
+repos:
+  - repo: https://github.com/pre-commit/pre-commit-hooks
+    rev: v6.0.0
+    hooks:
+      - id: no-commit-to-branch
+        name: no commits on main (use a feature branch - git switch -c <name>)
+        args: [--branch, main]
+  - repo: local
+    hooks:
+      - id: check
+        name: quality gates
+        entry: uv run python analytics-platform/scripts/check.py
+        language: system
+        pass_filenames: false
+        always_run: true

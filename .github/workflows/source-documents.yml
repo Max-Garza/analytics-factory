@@ -1,0 +1,57 @@
+name: source documents
+
+# Tells people when a source document awaits review. No AI and no secrets: a person reviews.
+on:
+  schedule:
+    - cron: "17 13 * * 1"
+  workflow_dispatch:
+  pull_request:
+    branches: [main]
+    paths:
+      - .github/workflows/source-documents.yml
+      - analytics-platform/scripts/**
+      - domains/registry.yml
+      - domains/*/reviewed.yml
+      - tasks/registry.yml
+      - tasks/*/reviewed.yml
+      - _example-sops/**
+
+permissions:
+  contents: read
+
+# Two runs at once could open two issues, so every run that writes shares one group.
+concurrency:
+  group: source-documents-${{ github.event_name == 'pull_request' && github.ref || 'issue' }}
+
+jobs:
+  # Shows what would happen, so the job can be tried before it is merged.
+  preview:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      issues: read
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v10.4.2
+      - run: uv sync --locked
+      - shell: bash
+        run: >-
+          uv run python analytics-platform/scripts/source_documents.py notify
+          | tee -a "$GITHUB_STEP_SUMMARY"
+
+  notify:
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      issues: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v10.4.2
+      - run: uv sync --locked
+      - run: uv run python analytics-platform/scripts/source_documents.py notify --yes

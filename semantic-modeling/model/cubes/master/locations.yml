@@ -1,0 +1,25 @@
+cubes:
+  - name: locations
+    description: Every master location.
+    meta:
+      primary_domain: master
+    sql: SELECT * FROM read_parquet('dim_location.parquet')
+    dimensions:
+      - name: location_code
+        description: Business key.
+        sql: location_code
+        type: string
+        primary_key: true
+        public: true
+      - name: location_name
+        description: Canonical location name.
+        sql: location_name
+        type: string
+      - name: is_remote
+        description: Whether staff there work remotely.
+        sql: is_remote
+        type: boolean
+    measures:
+      - name: count
+        description: Number of locations.
+        type: count

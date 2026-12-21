@@ -1,0 +1,49 @@
+# Python environments and caches
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.ruff_cache/
+*.egg-info/
+build/
+dist/
+
+# tasks:begin
+# Node packages, Cube's local store and dbt's build output
+node_modules/
+.cubestore/
+/data-modeling/target/
+/data-modeling/logs/
+/data-modeling/.user.yml
+
+# tasks:end
+# Data files
+/data/
+*.duckdb
+*.duckdb.wal
+*.parquet
+
+# Secrets
+.env
+.env.*
+!.env.example
+secrets.toml
+*.pem
+*.key
+
+# Local Claude settings
+.claude/settings.local.json
+CLAUDE.local.md
+
+# Maintainer planning files, kept local and not published
+/openspec/
+/ROADMAP.md
+spec_component.md
+*.local.md
+
+# OpenSpec skills (other shared Claude skills can still be committed)
+.claude/skills/openspec*/
+.agents/skills/openspec*/
+.agents/skills/.openspec-target
+

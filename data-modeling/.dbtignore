@@ -1,0 +1,3 @@
+# Files beside the models that dbt must not read as models or properties.
+**/ownership.yml
+**/tests/**

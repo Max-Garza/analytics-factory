@@ -1,0 +1,10 @@
+version: 2
+
+sources:
+  - name: ats
+    schema: raw_ats
+    tables:
+      - name: candidate
+      - name: requisition
+      - name: application
+      - name: application_event
