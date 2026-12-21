@@ -5,6 +5,7 @@ import re
 import shlex
 from pathlib import Path
 
+import briefs
 import manage
 import pytest
 import source_documents
@@ -25,6 +26,7 @@ def split_skill(text: str) -> tuple[dict, str]:
 
 # Scripts a skill may quote, each of which exposes its command line.
 PARSERS = {
+    "briefs.py": briefs.build_parser,
     "manage.py": manage.build_parser,
     "source_documents.py": source_documents.build_parser,
 }
@@ -83,12 +85,26 @@ def test_manifests_agree() -> None:
 
 
 def test_expected_skills_exist() -> None:
-    """Each thing that can be done to a domain or a task has a skill."""
-    assert set(SKILLS) == {
+    """Each thing that can be done to a domain or a task has a skill, and so do requests."""
+    assert set(SKILLS) == {"request-interview"} | {
         f"{kind}-{action}"
         for kind in ("domain", "task")
         for action in ("onboard", "edit", "delete", "sync")
     }
+
+
+def test_the_interview_works_without_the_repository() -> None:
+    """Only its last step names repository files, and the references it needs travel with it."""
+    folder = PLUGIN / "skills/request-interview"
+    interview, last_step, _ = SKILLS["request-interview"].read_text("utf-8").partition("\n## 5.")
+    paths = re.findall(r"`([\w.-]+/[\w./-]+)`", interview)
+
+    assert last_step
+    assert "references/brief-format.md" in paths
+    assert "references/business-areas.md" in paths
+    # Named only to tell whether the last step applies.
+    outside = [path for path in paths if not (folder / path).is_file()]
+    assert outside == ["analytics-platform/scripts/briefs.py"]
 
 
 @pytest.mark.parametrize("folder", SKILLS)

@@ -119,6 +119,15 @@ uv run python analytics-platform/scripts/protect_main.py
 It requires one approving review. If you are the only maintainer, add `--approvals 0`.
 GitHub does not offer rulesets for private repositories on every plan.
 
+## Requesting work
+
+Work starts with a request. [An interview](analytics-platform/README.md#requests) with Claude turns
+what a business user wants into a brief, and a script turns the brief into a GitHub issue. A request
+too vague to assign tasks is raised to the code owners of its domain. All requests here are made up.
+
+This is the first step of a planned "analytics factory". Triaging requests, breaking them into tasks,
+building them and handing back the result are not automated yet.
+
 ## Domains and ownership
 
 A domain is a distinct part of the business. The demo ships with one, `hr`. Every repository
@@ -199,7 +208,7 @@ editing, deleting and syncing domains and tasks. To run the commands yourself, u
 | Command | What it does |
 |---|---|
 | `validate` | Lists every inconsistency. The check command runs the same validation |
-| `sync` | Creates missing domain folders and regenerates code owners |
+| `sync` | Creates missing domain folders and regenerates code owners and the [interview skill's reference](analytics-platform/README.md#requests) |
 | `codeowners` | Regenerates `.github/CODEOWNERS`; run it after changing an `ownership.yml` |
 | `domain onboard <slug> --name <name> --description <text> --business-owner <role> <name> <email> --code-owner <@handle>` | Adds a domain and its folders |
 | `domain delete <slug>` | Lists what would be removed; add `--yes` to remove it |

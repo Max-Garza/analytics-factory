@@ -13,6 +13,7 @@ from pathlib import PurePosixPath
 
 import templates
 import tomlkit
+from brief_format import build_references
 from codeowners import CODEOWNERS, build_codeowners
 from documents import is_under, listings, parse_record, record_path, render_record
 from marked_parts import without_marked_parts
@@ -41,6 +42,7 @@ LOCK_FILE = "uv.lock"
 REBUILT_FOLDERS = frozenset({"__pycache__", "node_modules"})
 README = "README.md"
 REGENERATE = "uv run python analytics-platform/scripts/manage.py codeowners"
+SYNC = "uv run python analytics-platform/scripts/manage.py sync"
 # The example business domain that ships with the repository.
 DEMO_DOMAIN = "hr"
 # Demo content outside the domain folders and source folders, which are found from the
@@ -95,6 +97,12 @@ def validate(files: Snapshot) -> list[str]:
     readable = not registry_problems and not ownership_problems
     if readable and files.get(CODEOWNERS) != build_codeowners(registry, declared):
         problems.append(f"{CODEOWNERS}: out of date (run '{REGENERATE}')")
+    if not registry_problems:
+        problems += [
+            f"{path}: missing or out of date (run '{SYNC}')"
+            for path, text in build_references(registry).items()
+            if files.get(path) != text
+        ]
     return problems
 
 
@@ -154,13 +162,13 @@ def plan_codeowners(files: Snapshot) -> Plan:
 
 
 def plan_sync(files: Snapshot) -> Plan:
-    """Plan creating missing domain folders and regenerating code owners.
+    """Plan creating missing domain folders and regenerating every generated file.
 
     Raises:
         RefusedError: If a registry or ownership file has problems.
     """
     registry, declared = _load(files)
-    writes = {CODEOWNERS: build_codeowners(registry, declared)}
+    writes = _generated(registry, declared)
     for location in registry.locations():
         for slug, domain in registry.domains.items():
             folder = f"{location}/{slug}"
@@ -211,7 +219,7 @@ def plan_onboard_domain(
     for location in registry.locations():
         folder = f"{location}/{slug}"
         writes[f"{folder}/README.md"] = templates.domain_folder_readme(folder, slug, name)
-    return _with_codeowners(files, writes)
+    return _with_generated(files, writes)
 
 
 def plan_onboard_task(
@@ -266,7 +274,7 @@ def plan_onboard_task(
             writes[f"{folder}/README.md"] = templates.domain_folder_readme(
                 folder, domain_slug, domain.name
             )
-    return _with_codeowners(files, writes)
+    return _with_generated(files, writes)
 
 
 def plan_delete_domain(files: Snapshot, slug: str) -> Plan:
@@ -299,7 +307,7 @@ def plan_delete_domain(files: Snapshot, slug: str) -> Plan:
         raise RefusedError(blockers)
 
     text = _edit_yaml(files[DOMAIN_REGISTRY], lambda data: data["domains"].pop(slug))
-    return _with_codeowners(files, {DOMAIN_REGISTRY: text}, targets)
+    return _with_generated(files, {DOMAIN_REGISTRY: text}, targets)
 
 
 def plan_clear_demo(files: Snapshot) -> Plan:
@@ -353,7 +361,7 @@ def plan_clear_demo(files: Snapshot) -> Plan:
         lambda data: data["domains"].pop(DEMO_DOMAIN),
     )
     writes = {**forgotten, DOMAIN_REGISTRY: text, **starting}
-    plan = _with_codeowners(files, writes, removes)
+    plan = _with_generated(files, writes, removes)
     # Their folders are removed first, so unchanged starting files must be written again.
     return Plan({**plan.writes, **starting}, removes)
 
@@ -418,7 +426,7 @@ def _plan_remove_all_tasks(files: Snapshot) -> Plan:
         edited[TASK_REGISTRY], lambda data: data.update({"tasks": {}})
     )
     writes = {path: text for path, text in edited.items() if text != files[path]}
-    return _with_codeowners(files, writes, removes)
+    return _with_generated(files, writes, removes)
 
 
 def plan_delete_task(files: Snapshot, slug: str) -> Plan:
@@ -450,7 +458,7 @@ def plan_delete_task(files: Snapshot, slug: str) -> Plan:
         raise RefusedError(blockers)
 
     writes[TASK_REGISTRY] = _edit_yaml(files[TASK_REGISTRY], lambda data: data["tasks"].pop(slug))
-    return _with_codeowners(files, writes, targets)
+    return _with_generated(files, writes, targets)
 
 
 def _forget_documents(
@@ -627,12 +635,15 @@ def _references(files: Snapshot, pattern: str) -> list[str]:
     return found
 
 
-def _with_codeowners(
-    files: Snapshot, writes: dict[str, str], removes: tuple[str, ...] = ()
-) -> Plan:
+def _generated(registry: Registry, declared: Mapping[str, Ownership]) -> dict[str, str]:
+    """Build every file that is generated from the registries."""
+    return {CODEOWNERS: build_codeowners(registry, declared), **build_references(registry)}
+
+
+def _with_generated(files: Snapshot, writes: dict[str, str], removes: tuple[str, ...] = ()) -> Plan:
     result = {**_outside(files, removes), **writes}
     registry, declared = _load(result)
-    return _plan(files, {**writes, CODEOWNERS: build_codeowners(registry, declared)}, removes)
+    return _plan(files, {**writes, **_generated(registry, declared)}, removes)
 
 
 def _plan(files: Snapshot, writes: Mapping[str, str], removes: tuple[str, ...] = ()) -> Plan:
