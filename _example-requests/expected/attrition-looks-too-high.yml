@@ -10,7 +10,7 @@ work:
     title: Find out why the dashboard and HR count different exits in Finance
     task: data-analysis
     domain: hr
-    adds: [work:data-analysis/hr/sales_exits]
+    adds: [work:data-analysis/hr/finance_exits]
     diagnoses: [work:business-intelligence/dashboards/hr/attrition]
     reads: [view:workforce_overview]
 risks:
@@ -18,4 +18,6 @@ risks:
     department differently.
 questions:
   - ask: Can HR share how its count of 9 was made, without names?
+    to: requester
+  - ask: Who may see the finding? It compares individual exits.
     to: requester

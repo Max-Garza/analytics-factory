@@ -78,9 +78,20 @@ git worktree remove --force ../planner-trial
 | Date | Model | Runs | Result |
 |---|---|---|---|
 | 2026-12-21 | Claude Opus 5.5 | 1 per request | 10 of 11 pass step 4 |
-| 2026-12-21 | Claude Opus 5.5 | 3 per request | 33 of 33 pass step 4; step 5 is still open |
+| 2026-12-21 | Claude Opus 5.5 | 3 per request | 33 of 33 pass step 4 |
+| 2026-12-21 | Claude Opus 5.5 | 3 for each of 3 requests | 9 of 9 pass step 4 |
 
 In the second trial, `training-completion` first failed in two runs, because the expected plan was
 wrong. It named the table with everyone's latest department, but the request asks for 31 December. The
 expected plan was corrected and a second one added after those runs. One planner also saw the names of
 the expected files, but not their content.
+
+After the second trial, a reviewer agent found that `attrition-looks-too-high` named a department that
+does not exist, and that two plans missed the retired teams. The brief, the skill and six expected
+plans were corrected, and those three requests were planned again in the third trial.
+
+A reviewer agent, not a maintainer, judged step 5 for the latest runs of every request: the second
+trial's runs of the other eight and the third trial's nine. It rejected none. Its remarks were minor,
+such as questions the brief already answers or a source stated as fact. Afterwards the expected plans
+of the third trial's requests gained questions about the end of the data, the successors of retired
+teams and who may see the result. Questions are not compared, so no run was affected.

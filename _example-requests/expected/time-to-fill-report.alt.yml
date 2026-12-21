@@ -10,6 +10,13 @@ reused:
   - name: model:stg_ats__requisition
     fit: fits
     note: Holds the day each position was opened.
+  - name: view:hiring.department_name
+    fit: known-problem
+    note: >-
+      Some positions opened after the 2024 reorganization still use a retired team, which may put
+      them in the wrong department.
+    document: domains/hr/sources/ats.md
+    says: Some requisitions use a retired org unit code.
 work:
   - id: position-model
     title: Mart of positions
@@ -37,3 +44,12 @@ work:
     domain: hr
     adds: [work:reverse-etl/spreadsheets/hr/time_to_fill]
     reads: [view:hiring.time_to_fill_days]
+questions:
+  - ask: >-
+      The data ends 2026-11-30. Will it be loaded each month in time for the report, starting with
+      February 2027?
+    to: code-owner
+  - ask: >-
+      Can the stewards enter which team replaced each retired one, with the org mapping write tool,
+      before figures by department are reported?
+    to: code-owner

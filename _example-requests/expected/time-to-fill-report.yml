@@ -41,3 +41,12 @@ work:
     domain: hr
     adds: [work:reverse-etl/spreadsheets/hr/time_to_fill]
     reads: [view:hiring.time_to_fill_days]
+questions:
+  - ask: >-
+      The data ends 2026-11-30. Will it be loaded each month in time for the report, starting with
+      February 2027?
+    to: code-owner
+  - ask: >-
+      Can the stewards enter which team replaced each retired one, with the org mapping write tool,
+      before figures by department are reported?
+    to: code-owner
