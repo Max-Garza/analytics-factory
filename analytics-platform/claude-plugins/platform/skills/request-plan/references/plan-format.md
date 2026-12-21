@@ -40,14 +40,18 @@ questions:
 Not in the file, as scripts work them out: the order, what blocks what, the flags for
 pay and personal data, who reviews the plan, and whether it is blocked.
 
+A text has at most 300 characters, unless its field says otherwise. The
+whole plan should stay near 350 words as posted. Going over only warns:
+shorten the wording, and keep every risk, question and name in `reads`.
+
 ## Plan
 
 | Field | Required | What it holds |
 |---|---|---|
 | `summary` | yes | What the request comes down to, in two or three sentences. |
 | `changed` |  | For a later version: what changed since the last one, and why. |
-| `reused` |  | A list. What exists and is used as it is. |
-| `work` |  | A list. What must be built, changed or diagnosed. |
+| `reused` |  | A list. What exists and matters here: all that is read, and what looks right but `differs`. |
+| `work` |  | A list. What must be built, changed or diagnosed. Leave it out if nothing must. |
 | `shared` |  | A list. What another open request will deliver and this one needs too. |
 | `blockers` |  | A list. Data that no known source has. A plan with one has no work. |
 | `risks` |  | A list. What could go wrong that the reviewer should know. |
@@ -61,14 +65,14 @@ pay and personal data, who reviews the plan, and whether it is blocked.
 | `fit` | yes | `fits`; `differs` if it is defined differently from the request; or `known-problem`. |
 | `note` | yes | Why. If it differs, give both definitions. |
 | `document` |  | For `known-problem`: the document that records it. |
-| `says` |  | For `known-problem`: the limitation, word for word. |
+| `says` |  | For `known-problem`: the limitation, word for word. At most 500 characters. |
 
 ## `work`
 
 | Field | Required | What it holds |
 |---|---|---|
-| `id` | yes | Short identifier. Keep it when you revise the plan. |
-| `title` | yes | What is delivered, in one line. |
+| `id` | yes | Short identifier. Keep it when you revise the plan. At most 40 characters. |
+| `title` | yes | What is delivered, in one line. At most 90 characters. |
 | `task` | yes | One task type from the task registry. |
 | `domain` | yes | The domain that will own it. |
 | `adds` |  | A list of names. New things, and new parts of existing ones. |
@@ -110,5 +114,5 @@ pay and personal data, who reviews the plan, and whether it is blocked.
 
 | Field | Required | What it holds |
 |---|---|---|
-| `term` | yes | The metric or term. |
+| `term` | yes | The metric or term. At most 80 characters. |
 | `means` | yes | Its meaning, without code. |

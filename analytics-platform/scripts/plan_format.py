@@ -17,9 +17,12 @@ PLAN_REFERENCE = (
 )
 FITS, DIFFERS, KNOWN_PROBLEM = "fits", "differs", "known-problem"
 REQUESTER, CODE_OWNER = "requester", "code-owner"
+# About one screen of the posted comment. Going over it is only a warning.
+VISIBLE_WORDS = 350
 KINDS = ("table", "model", "seed", "cube", "view", "work")
 _NAME = re.compile(rf"(?:{'|'.join(KINDS)}):[\w-]+(?:/[\w-]+)*(?:\.\w+)?")
 _MARKUP = re.compile(r"`{3}|<[A-Za-z/!]|\]\(")
+_LONGEST_TEXT = 300
 _ADDRESS = re.compile(r"\bhttps?:|\bwww\.", re.IGNORECASE)
 
 
@@ -35,7 +38,7 @@ class Field:
     kind: str
     meaning: str
     required: bool = False
-    limit: int = 300
+    limit: int = _LONGEST_TEXT
     options: tuple[str, ...] = ()
     entries: tuple["Field", ...] = ()
 
@@ -91,8 +94,18 @@ WORK_FIELDS = (
 PLAN_FIELDS = (
     Field("summary", "text", "What the request comes down to, in two or three sentences.", True),
     Field("changed", "text", "For a later version: what changed since the last one, and why."),
-    Field("reused", "entries", "What exists and is used as it is.", entries=REUSED_FIELDS),
-    Field("work", "entries", "What must be built, changed or diagnosed.", entries=WORK_FIELDS),
+    Field(
+        "reused",
+        "entries",
+        "What exists and matters here: all that is read, and what looks right but `differs`.",
+        entries=REUSED_FIELDS,
+    ),
+    Field(
+        "work",
+        "entries",
+        "What must be built, changed or diagnosed. Leave it out if nothing must.",
+        entries=WORK_FIELDS,
+    ),
     Field(
         "shared",
         "entries",
@@ -328,9 +341,7 @@ def _read_text(value: object, item: Field, where: str, problems: list[str]) -> s
             problems.append(f"{where}: '{text}' is not a name such as 'model:<name>'")
         return text
     if len(text) > item.limit:
-        problems.append(
-            f"{where} has {len(text)} characters: use plain words, {item.limit} at most"
-        )
+        problems.append(f"{where} has {len(text)} characters: shorten it to {item.limit}")
     problems.extend(f"{where} {problem}" for problem in publishing_problems(text))
     if _MARKUP.search(text):
         problems.append(f"{where} contains markup or code: use plain words")
@@ -360,6 +371,10 @@ def build_plan_reference() -> dict[str, str]:
         "",
         "Not in the file, as scripts work them out: the order, what blocks what, the flags for",
         "pay and personal data, who reviews the plan, and whether it is blocked.",
+        "",
+        f"A text has at most {_LONGEST_TEXT} characters, unless its field says otherwise. The",
+        f"whole plan should stay near {VISIBLE_WORDS} words as posted. Going over only warns:",
+        "shorten the wording, and keep every risk, question and name in `reads`.",
         *_field_table("Plan", PLAN_FIELDS),
     ]
     for item in PLAN_FIELDS:
@@ -376,7 +391,9 @@ def _field_table(title: str, known: Sequence[Field]) -> list[str]:
     kinds = {"texts": "A list. ", "names": "A list of names. ", "entries": "A list. "}
     for item in known:
         needed = "yes" if item.required else ""
-        lines.append(f"| `{item.name}` | {needed} | {kinds.get(item.kind, '')}{item.meaning} |")
+        limit = "" if item.limit == _LONGEST_TEXT else f" At most {item.limit} characters."
+        meaning = f"{kinds.get(item.kind, '')}{item.meaning}{limit}"
+        lines.append(f"| `{item.name}` | {needed} | {meaning} |")
     return lines
 
 

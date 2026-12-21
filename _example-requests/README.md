@@ -40,9 +40,12 @@ the plan format or the model.
 2. Make a copy without the answers, so that the planner cannot read them:
 
    ```sh
-   git worktree add ../planner-trial HEAD
-   rm -r ../planner-trial/_example-requests/expected ../planner-trial/_example-requests/README.md
+   git worktree add --detach ../planner-trial HEAD
+   git -C ../planner-trial rm -r --quiet _example-requests/expected _example-requests/README.md
+   git -C ../planner-trial commit --quiet --message "Remove the answers"
    ```
+
+   The commit stays in that copy. Without it, `git status` would list the names of the answers.
 
 3. In that copy, plan every request three times, each time in a new session. Give the skill the path
    of the brief, and save the plan as `data/plans/<request>-<run>.yml`. For `leadership-worry`, it must
@@ -72,4 +75,9 @@ git worktree remove --force ../planner-trial
 
 ## Results
 
-Not judged yet.
+| Date | Model | Runs | Result |
+|---|---|---|---|
+| 2026-12-21 | Claude Opus 5.5 | 1 per request | 10 of 11 pass step 4; step 5 is still open |
+
+`training-completion` was rightly blocked, but its plan did not list what already exists. The skill
+now asks for that. It has not been judged again since, and three runs per request are still due.

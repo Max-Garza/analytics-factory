@@ -287,6 +287,33 @@ def test_check_reports_each_file(run, root: Path, capsys: pytest.CaptureFixture[
     assert "plan.yml: valid" in out
 
 
+@pytest.mark.parametrize(
+    ("rest", "expected"),
+    [
+        ("reused: [{name: model:fct_orders, fit: fits, note: All.}]", "nothing to build"),
+        (
+            "blockers: [{missing: Refunds, looked_in: [DOC], ask: Who has them?}]",
+            "blocked: no work",
+        ),
+    ],
+)
+def test_check_says_why_there_is_no_work(
+    rest: str,
+    expected: str,
+    run,
+    root: Path,
+    files: dict[str, str],
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """An empty list of work could also be a mistake."""
+    document = next(path for path in files if path.startswith("domains/") and "/" in path[8:])
+    path = root / "none.yml"
+    path.write_text(f"summary: No work.\n{rest.replace('DOC', document)}\n", encoding="utf-8")
+
+    assert run("check", str(path)) == 0
+    assert expected in capsys.readouterr().out
+
+
 def test_a_long_plan_is_only_a_warning(run, root: Path, capsys: pytest.CaptureFixture[str]) -> None:
     """Refusing it would push the planner to leave out a risk."""
     risks = ", ".join(["word " * 50] * 8)

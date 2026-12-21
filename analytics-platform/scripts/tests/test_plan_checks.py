@@ -246,6 +246,18 @@ def test_a_circle_is_reported_and_can_be_broken(check) -> None:
     assert [item.id for item in broken.order] == ["table", "tool", "use"]
 
 
+def test_tables_cannot_be_built_from_each_other(check) -> None:
+    """Different columns give the work an order, but the models still form a circle."""
+    lookup = model("lookup", adds=["model:lookup"], reads=["model:fct_orders.order_id"])
+    column = model("column", adds=["model:fct_orders.group"], reads=["model:lookup"])
+    upstream = model("lookup", adds=["model:lookup"], reads=["model:stg_orders"])
+    existing = model("early", adds=["model:stg_orders.late"], reads=["model:fct_orders"])
+
+    assert "'model:lookup' would be built from 'model:fct_orders'" in found(check(lookup, column))
+    assert check(upstream, column).problems == ()
+    assert "'model:stg_orders' would be built from 'model:fct_orders'" in found(check(existing))
+
+
 def test_everything_read_must_be_judged(check) -> None:
     """Relying on something without saying whether it fits hides a decision."""
     text = found(check(report(reads=["view:sales.count"]), reused=[]))

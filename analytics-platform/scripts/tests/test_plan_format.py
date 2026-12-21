@@ -89,6 +89,15 @@ def test_text_that_must_not_be_published_is_refused(unsafe: str, expected: str) 
     assert expected in "\n".join(read_plan(plan)[1])
 
 
+def test_the_reference_gives_the_limits() -> None:
+    """A planner should not learn them from a rejected plan."""
+    [text] = plan_format.build_plan_reference().values()
+
+    assert "at most 300 characters" in text
+    assert "in one line. At most 90 characters." in text
+    assert f"near {plan_format.VISIBLE_WORDS} words" in text
+
+
 def test_every_field_is_in_the_reference() -> None:
     """The planner knows the format only from there."""
     [text] = plan_format.build_plan_reference().values()

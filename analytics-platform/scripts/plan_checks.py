@@ -63,6 +63,7 @@ def check_plan(plan: Plan, catalog: Catalog, registry: Registry) -> Review:
         problems += _name_problems(item, names)
         problems += _completeness_problems(item, catalog)
     problems += _doubt_problems(plan, catalog)
+    problems += _data_circle_problems(plan, catalog)
     blocked_by = _blocked_by(plan.work)
     order, circle = _sort(plan.work, blocked_by)
     if circle:
@@ -281,6 +282,45 @@ def _doubt_problems(plan: Plan, catalog: Catalog) -> Iterator[str]:
                 f"{item.id}: '{name}' is in doubt until the diagnosis is done: plan this work in a "
                 "later version"
             )
+
+
+def _data_circle_problems(plan: Plan, catalog: Catalog) -> Iterator[str]:
+    """Report tables that would be built from each other.
+
+    The order of the work does not show this: an existing column can be read today, but its model
+    cannot also be built from whatever reads it.
+    """
+    sources = {
+        entry.name: set(entry.reads) for entry in catalog.entries.values() if _is_table(entry.name)
+    }
+    for item in plan.work:
+        built = {split_name(name)[0] for name in (*item.adds, *item.changes)}
+        read = {split_name(name)[0] for name in item.reads if name not in item.adds}
+        for name in filter(_is_table, built):
+            sources[name] = sources.get(name, set()) | (read - built)
+    for item in plan.work:
+        for name in sorted({split_name(name)[0] for name in (*item.adds, *item.changes)}):
+            for source in sorted(sources.get(name, ())):
+                if name in _all_sources(source, sources):
+                    yield (
+                        f"{item.id}: '{name}' would be built from '{source}', which is itself "
+                        f"built from '{name}'. Read something further upstream instead"
+                    )
+
+
+def _is_table(name: str) -> bool:
+    return name.partition(":")[0] in ("model", "seed")
+
+
+def _all_sources(name: str, sources: Mapping[str, Collection[str]]) -> set[str]:
+    """Return a table with everything it is built from, directly or not."""
+    found: set[str] = set()
+    waiting = [name]
+    while waiting:
+        if (current := waiting.pop()) not in found:
+            found.add(current)
+            waiting += sources.get(current, ())
+    return found
 
 
 def _built_from(name: str, catalog: Catalog) -> set[str]:

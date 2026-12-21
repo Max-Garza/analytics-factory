@@ -23,7 +23,7 @@ from operations import RefusedError
 from plan_checks import Review, check_plan
 from plan_comment import Comment, Request, Stamp
 from plan_comparison import Checked, compare_plans
-from plan_format import Plan, parse_plan, to_data
+from plan_format import VISIBLE_WORDS, Plan, parse_plan, to_data
 from protect_main import Gh, run_gh
 from registry import Registry
 from repository import Git, read_snapshot, run_git
@@ -107,11 +107,11 @@ def check_file(path: Path, catalog: Catalog, registry: Registry) -> tuple[Plan, 
 def length_warnings(plan: Plan, review: Review) -> list[str]:
     """Warn when a plan is too long to review at a glance."""
     words = plan_comment.count_visible_words(plan, review)
-    if words <= plan_comment.VISIBLE_WORDS:
+    if words <= VISIBLE_WORDS:
         return []
     return [
-        f"it has {words} words, more than about one screen ({plan_comment.VISIBLE_WORDS}): shorten "
-        "it, or suggest splitting the request. Do not leave out a risk"
+        f"it has {words} words, more than about one screen ({VISIBLE_WORDS}): shorten the wording, "
+        "but keep every risk, question and name"
     ]
 
 
@@ -127,6 +127,9 @@ def check(paths: Sequence[Path], catalog: Catalog, registry: Registry) -> bool:
         warnings = [*review.warnings, *([] if count else length_warnings(plan, review))]
         for warning in warnings:
             print(f"  warning: {warning}")
+        if not count and not plan.work:
+            blocked = "blocked: no work until the data has a source"
+            print(f"  {blocked if plan.blockers else 'nothing to build'}")
         for number, item in enumerate(review.order, start=1):
             print(f"  {number}. {item.id}")
             for label, values in (
@@ -345,7 +348,8 @@ def main(argv: Sequence[str] | None = None, gh: Gh = run_gh, git: Git = run_git)
     try:
         return run(args, checked_gh, git)
     except RefusedError as refused:
-        print("Refused; nothing was posted:", *refused.reasons, sep="\n  ", file=sys.stderr)
+        title = "Refused; nothing was posted:" if args.command == "publish" else "Refused:"
+        print(title, *refused.reasons, sep="\n  ", file=sys.stderr)
     except subprocess.CalledProcessError as error:
         print(f"{error.cmd[0]} failed: {(error.stderr or '').strip()}", file=sys.stderr)
     return 1

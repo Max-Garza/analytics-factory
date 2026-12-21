@@ -25,8 +25,6 @@ from request_issue import (
 from ruamel.yaml import YAML
 from ruamel.yaml.error import YAMLError
 
-# About one screen, not counting the data at the end.
-VISIBLE_WORDS = 350
 # GitHub refuses longer comments.
 LONGEST_COMMENT = 65_536
 # GitHub's words for someone who was given a role on the repository or its organization.
@@ -113,8 +111,9 @@ def brief_refusals(
         return [f"{where}: {problem}" for problem in problems]
     if needs_clarification(brief):
         return [
-            f"{where} is too vague to plan. Settle these with the requester, update the brief in "
-            f"the issue, then remove the '{CLARIFICATION_LABEL}' label:",
+            f"{where} is too vague to plan. Settle what is needed with the requester and update "
+            f"the brief. If it is an issue, then remove its '{CLARIFICATION_LABEL}' label. "
+            "Not known:",
             *(f"  {gap}" for gap in list_gaps(brief)),
         ]
     if labeled:
