@@ -60,6 +60,10 @@ find the catalog entry that provides it.
 - **Compare definitions, not names.** Check who or what counts, from when to when, and per what. A
   metric with the requested name and another meaning does not fit.
 - **Check the parts.** A description may promise more than the listed members hold.
+- **Check every split and filter too**, not only the figure. A known limitation of a department or
+  team code changes every figure broken down by it.
+- **Check the names the brief uses**, such as a department or a product, against the domain
+  documents. A name that is not there is a question for the requester.
 - Finished work that already answers the request means that nothing needs building. Say so.
 - Start from the finished thing and work back. If something it needs does not exist, that needs work
   too, down to what does exist.
@@ -79,8 +83,9 @@ Then decide which case it is:
 
 - **Something looks wrong and the cause is not known:** plan one piece of work that `diagnoses` what is
   in doubt and delivers a written finding, under the task type that holds one-off analyses. Do not
-  guess the cause or plan the correction. Work on the rest of the request can go beside it if it reads
-  nothing in doubt.
+  guess the cause or plan the correction. What the requester saw is their report, not a fact: write
+  it as theirs. The diagnosis may read loaded source tables, if the note says why. Work on the rest of
+  the request can go beside it if it reads nothing in doubt.
 - **Data that no source has:** neither the catalog nor any domain document describes it. The plan gets
   a blocker and no work, even if the rest could be built. Still list under `reused` what the request
   would use once the data exists. Say in the summary which part could be a request of its own. Do not plan to load data whose source nobody has described.
@@ -101,7 +106,8 @@ Save it as `data/plans/<short-name>.yml`, which git ignores.
   this request, not whenever one exists.
 - Write definitions the requester would recognize. Say who or what counts.
 - What the brief and the repository do not settle becomes a question. Do not invent an answer, a
-  source or a cause. A new definition or a change of scope is a question for the requester.
+  source or a cause. Say "may" about the data unless a document or the catalog says it. Do not ask
+  what the brief already answers. A new definition or a change of scope is a question for the requester.
 - Ask who may see it when the work shows pay or individual people. Scripts add the flags, but only for
   data that is marked: treat unmarked data about people the same way.
 - Keep it short: a reviewer reads it in a few minutes. Shorten the wording, never the list of names,

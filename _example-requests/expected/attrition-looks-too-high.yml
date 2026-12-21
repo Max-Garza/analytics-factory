@@ -7,7 +7,7 @@ reused:
     note: The dashboard takes its exits and headcount from here.
 work:
   - id: exits-diagnosis
-    title: Find out why the dashboard and HR count different exits in Sales
+    title: Find out why the dashboard and HR count different exits in Finance
     task: data-analysis
     domain: hr
     adds: [work:data-analysis/hr/sales_exits]

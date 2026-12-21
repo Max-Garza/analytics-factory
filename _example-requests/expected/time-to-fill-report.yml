@@ -10,6 +10,13 @@ reused:
   - name: model:stg_ats__requisition
     fit: fits
     note: Holds the day each position was opened.
+  - name: view:hiring.department_name
+    fit: known-problem
+    note: >-
+      Some positions opened after the 2024 reorganization still use a retired team, which may put
+      them in the wrong department.
+    document: domains/hr/sources/ats.md
+    says: Some requisitions use a retired org unit code.
 work:
   - id: opening-date
     title: Add the days to fill to each application

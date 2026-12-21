@@ -6,6 +6,7 @@ import pytest
 from analytics_core import find_repo_root
 from data_generation import documentation
 from data_generation.build import Data
+from data_generation.organization import DEPARTMENTS
 from data_generation.tables import SOURCES, TABLES
 
 ROOT = find_repo_root(Path(__file__))
@@ -51,3 +52,9 @@ def test_every_problem_is_described_where_it_occurs(small: Data) -> None:
     """Each problem in the answer key appears in its source's limitations."""
     for row in small["problem"]:
         assert row["problem"] in documentation.SOURCES[row["source"]].limitations, row
+
+
+def test_the_master_data_document_names_every_department() -> None:
+    """A planner can only notice a department that does not exist if the real ones are listed."""
+    text = documentation.render("mdm")
+    assert all(department.name in text for department in DEPARTMENTS)

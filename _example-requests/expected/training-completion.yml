@@ -1,8 +1,12 @@
 summary: No source holds training records, so nothing can be planned until someone finds them.
 reused:
   - name: model:fct_employee_month
-    fit: fits
-    note: Says who was employed at the end of a month, and in which department on that day.
+    fit: known-problem
+    note: >-
+      Says who was employed at the end of a month, and in which org unit on that day. Some staff
+      are still under a team retired in 2024, which may place them in the wrong department.
+    document: domains/hr/sources/hris.md
+    says: Some rows use an org unit code retired by the reorganization.
 blockers:
   - missing: Who completed which training, and when.
     looked_in:

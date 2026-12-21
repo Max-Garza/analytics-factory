@@ -4,8 +4,12 @@ reused:
     fit: fits
     note: Says who was employed on a day.
   - name: model:fct_job_assignment
-    fit: fits
-    note: Says in which org unit someone was on a day.
+    fit: known-problem
+    note: >-
+      Says in which org unit someone was on a day. Some staff are still under a team retired in
+      2024, which may place them in the wrong department.
+    document: domains/hr/sources/hris.md
+    says: Some rows use an org unit code retired by the reorganization.
 blockers:
   - missing: Who completed which training, and when.
     looked_in:

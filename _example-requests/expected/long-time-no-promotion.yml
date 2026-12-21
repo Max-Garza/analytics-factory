@@ -2,10 +2,16 @@ summary: Every detail is in the marts, one row per person. It takes one data pul
 reused:
   - name: model:dim_employee
     fit: fits
-    note: Who is employed, with hire date, department, job and manager.
+    note: Who is employed, with hire date, org unit, job and manager.
   - name: model:fct_job_assignment
     fit: fits
     note: Every job change with its date and whether it was a promotion.
+  - name: model:dim_org_unit
+    fit: fits
+    note: Gives the department of each org unit.
+  - name: model:dim_job
+    fit: fits
+    note: Gives the title of each job.
 work:
   - id: promotion-pull
     title: List of people without a promotion for three years
@@ -15,5 +21,7 @@ work:
     reads:
       - model:dim_employee
       - model:fct_job_assignment
+      - model:dim_org_unit.department_name
+      - model:dim_job.job_title
 risks:
   - The list is about individual people, so it must reach only the two HR partners.
