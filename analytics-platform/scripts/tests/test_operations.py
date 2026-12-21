@@ -4,6 +4,7 @@ from collections.abc import Callable
 
 import operations
 import pytest
+from brief_format import BUSINESS_AREAS, FORMAT_REFERENCE
 from codeowners import CODEOWNERS
 from registry import BusinessOwner
 from ruamel.yaml import YAML
@@ -56,6 +57,30 @@ def test_validate_reports_stale_code_owners(synced: dict[str, str]) -> None:
     assert operations.validate(apply(synced, operations.plan_codeowners(synced))) == []
 
 
+@pytest.mark.parametrize("path", [BUSINESS_AREAS, FORMAT_REFERENCE])
+def test_validate_reports_missing_skill_references(path: str, synced: dict[str, str]) -> None:
+    """The interview skill cannot work without them."""
+    del synced[path]
+
+    [problem] = operations.validate(synced)
+
+    assert problem.startswith(path)
+    assert "manage.py sync" in problem
+
+
+def test_validate_reports_a_stale_business_area(synced: dict[str, str]) -> None:
+    """Editing the registry by hand leaves the skill behind until the next sync."""
+    registry = synced["domains/registry.yml"]
+    synced["domains/registry.yml"] = registry.replace("The first domain.", "Something new.")
+
+    [problem] = operations.validate(synced)
+
+    assert problem.startswith(BUSINESS_AREAS)
+    synced = apply(synced, operations.plan_sync(synced))
+    assert operations.validate(synced) == []
+    assert "Something new." in synced[BUSINESS_AREAS]
+
+
 def test_removal_lines_gather_only_what_can_be_rebuilt() -> None:
     """Untracked files are named one by one unless a tool put them there."""
     found = {
@@ -95,6 +120,7 @@ def test_onboarded_domain_is_complete_and_comments_survive(synced: dict[str, str
     assert operations.validate(result) == []
     assert "reports/beta/README.md" in result
     assert "apps/screens/beta/README.md" in result
+    assert "(`beta`): The second domain." in result[BUSINESS_AREAS]
     registry = result["domains/registry.yml"]
     assert "# Kept comment." in registry
     assert "# kept too" in registry
@@ -276,6 +302,8 @@ def test_clearing_the_demo_resets_master_and_keeps_the_rest(demo: dict[str, str]
     assert operations.validate(result) == []
     assert not [path for path in result if "hr" in path.split("/")]
     assert "reports/alpha/README.md" in result
+    assert "(`hr`)" in demo[BUSINESS_AREAS]
+    assert "(`hr`)" not in result[BUSINESS_AREAS]
     assert "data" in plan.removes
     assert sorted(path for path in result if "master" in path.split("/")) == [
         "apps/screens/master/README.md",

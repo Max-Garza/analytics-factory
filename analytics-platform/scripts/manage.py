@@ -24,7 +24,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--root", type=Path, help="repository root (default: this one)")
     commands = parser.add_subparsers(dest="command", required=True)
     commands.add_parser("validate", help="report inconsistencies")
-    commands.add_parser("sync", help="create missing domain folders and code owners")
+    commands.add_parser("sync", help="create missing domain folders and regenerate files")
     commands.add_parser("codeowners", help="regenerate the code owners file")
 
     domain = commands.add_parser("domain", help="onboard or delete a domain")

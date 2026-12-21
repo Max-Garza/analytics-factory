@@ -1,0 +1,148 @@
+"""Validate request briefs and turn one into a GitHub issue.
+
+Usage: ``uv run python analytics-platform/scripts/briefs.py <command>``
+
+``issue`` only shows what it would publish unless ``--yes`` is given. Creating an issue needs the
+``gh`` CLI, signed in; everything else works offline.
+"""
+
+import argparse
+import json
+import subprocess
+import sys
+from collections.abc import Sequence
+from pathlib import Path
+
+import request_issue
+from analytics_core import find_repo_root
+from brief_format import Brief, validate_brief
+from operations import RefusedError
+from protect_main import Gh, run_gh
+from registry import DOMAIN_REGISTRY, TASK_REGISTRY, Registry, parse_registry
+
+
+def build_parser() -> argparse.ArgumentParser:
+    """Describe the command line."""
+    parser = argparse.ArgumentParser(description="Validate request briefs and publish them.")
+    parser.add_argument("--root", type=Path, help="repository root (default: this one)")
+    commands = parser.add_subparsers(dest="command", required=True)
+    validate = commands.add_parser("validate", help="report what is wrong with briefs")
+    validate.add_argument("files", nargs="+", type=Path, metavar="FILE")
+    issue = commands.add_parser("issue", help="create an issue; shows it only, without --yes")
+    issue.add_argument("file", type=Path, metavar="FILE")
+    issue.add_argument("--yes", action="store_true", help="create it on GitHub")
+    return parser
+
+
+def read_registry(root: Path) -> Registry:
+    """Read the registries.
+
+    Raises:
+        RefusedError: If they have problems, so a brief cannot be checked against them.
+    """
+    paths = [path for path in (DOMAIN_REGISTRY, TASK_REGISTRY) if (root / path).is_file()]
+    files = {path: (root / path).read_text(encoding="utf-8") for path in paths}
+    registry, problems = parse_registry(files)
+    if problems:
+        raise RefusedError(problems)
+    return registry
+
+
+def check_file(path: Path, registry: Registry) -> tuple[Brief, str, list[str]]:
+    """Read and validate one file.
+
+    Returns:
+        The brief, its text and its problems, one of which may be that it cannot be read.
+    """
+    try:
+        text = path.read_text(encoding="utf-8")
+    except FileNotFoundError:
+        return Brief(), "", ["there is no such file"]
+    except (OSError, UnicodeDecodeError) as error:
+        return Brief(), "", [f"cannot be read as text: {error}"]
+    brief, problems = validate_brief(text, registry)
+    return brief, text, problems
+
+
+def validate(paths: Sequence[Path], registry: Registry) -> bool:
+    """Print the result for each file and say whether all are valid."""
+    valid = True
+    for path in paths:
+        brief, _, problems = check_file(path, registry)
+        print(f"{path}: {f'{len(problems)} problem(s)' if problems else 'valid'}")
+        for problem in problems:
+            print(f"  {problem}")
+        if not problems:
+            for gap in request_issue.list_gaps(brief):
+                print(f"  not known yet: {gap}")
+        valid = valid and not problems
+    return valid
+
+
+def publish(path: Path, registry: Registry, apply: bool, gh: Gh = run_gh) -> None:
+    """Show the issue for one brief, or create it.
+
+    Args:
+        path: The brief.
+        registry: Parsed registries.
+        apply: Create the issue; otherwise only print it, without calling GitHub.
+        gh: Runs one ``gh`` command.
+
+    Raises:
+        RefusedError: If the brief is invalid, already has an issue, or ``gh`` is missing.
+    """
+    brief, text, problems = check_file(path, registry)
+    if problems:
+        raise RefusedError([f"{path}: {problem}" for problem in problems])
+    draft = request_issue.build_draft(brief, text, registry)
+    if not apply:
+        print(f"Title: {draft.title}\nLabels: {', '.join(draft.labels)}\n\n{draft.body}")
+        print("Preview only: nothing was created. Run again with --yes to create the issue.")
+        print("The issue is public: check that every name, address and figure is fictional.")
+        return
+    try:
+        url = _create(draft, text, gh)
+    except FileNotFoundError as error:
+        raise RefusedError(
+            ["creating an issue needs the gh CLI (https://cli.github.com), signed in"]
+        ) from error
+    print(f"Created {url}")
+
+
+def _create(draft: request_issue.Draft, text: str, gh: Gh) -> str:
+    query = ["issue", "list", "--label", request_issue.LABEL, "--state", "all"]
+    listed = json.loads(gh([*query, "--limit", "1000", "--json", "url,body"], None))
+    issues = [request_issue.ExistingIssue(item["url"], item["body"]) for item in listed]
+    if duplicate := request_issue.find_duplicate(text, issues):
+        raise RefusedError([f"this brief already has an issue: {duplicate.url}"])
+    for label in draft.labels:
+        description, color = request_issue.LABELS[label]
+        details = ["--description", description, "--color", color]
+        gh(["label", "create", label, "--force", *details], None)
+    create = ["issue", "create", "--title", draft.title, "--body-file", "-"]
+    for label in draft.labels:
+        create += ["--label", label]
+    return gh(create, draft.body).strip()
+
+
+def main(argv: Sequence[str] | None = None, gh: Gh = run_gh) -> int:
+    """Parse the command line and run it."""
+    args = build_parser().parse_args(argv)
+    try:
+        registry = read_registry(args.root or find_repo_root(Path(__file__)))
+        if args.command == "validate":
+            return 0 if validate(args.files, registry) else 1
+        publish(args.file, registry, args.yes, gh)
+        return 0
+    except RefusedError as refused:
+        print("Refused; no issue was created:", *refused.reasons, sep="\n  ", file=sys.stderr)
+    except subprocess.CalledProcessError as error:
+        print(f"{error.cmd[0]} failed: {(error.stderr or '').strip()}", file=sys.stderr)
+    return 1
+
+
+if __name__ == "__main__":
+    # Briefs may hold characters that a Windows pipe cannot encode by default.
+    sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+    sys.stderr.reconfigure(encoding="utf-8", errors="replace")
+    sys.exit(main())

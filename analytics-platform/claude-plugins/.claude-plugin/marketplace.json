@@ -8,7 +8,7 @@
     {
       "name": "platform",
       "source": "./platform",
-      "description": "Onboard, edit, delete and sync the repository's domains and tasks."
+      "description": "Manage the repository's domains and tasks, and interview people about analytics requests."
     }
   ]
 }
