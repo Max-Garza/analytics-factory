@@ -1,0 +1,25 @@
+summary: >-
+  The reasons are recorded for each exit, but many are missing or vague. One analysis can answer
+  the question and must say how much is unknown.
+reused:
+  - name: model:fct_termination
+    fit: known-problem
+    note: >-
+      Holds the reason, department and time in the job for each exit. Departments may differ in
+      how often a reason is missing.
+    document: domains/hr/sources/hris.md
+    says: Many terminations have no `reason_code`.
+work:
+  - id: reasons-analysis
+    title: Compare reasons for leaving between departments
+    task: data-analysis
+    domain: hr
+    adds: [work:data-analysis/hr/exit_reasons]
+    reads:
+      - model:fct_termination.reason_code
+      - model:fct_termination.termination_type
+      - model:fct_termination.termination_date
+      - model:fct_termination.org_unit_code
+      - model:fct_termination.tenure_months
+risks:
+  - Small departments have few exits, so differences may be chance.

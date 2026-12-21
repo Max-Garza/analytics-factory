@@ -1,0 +1,7 @@
+summary: The attrition dashboard already shows this, so nothing needs building.
+reused:
+  - name: work:business-intelligence/dashboards/hr/attrition
+    fit: fits
+    note: >-
+      Shows voluntary and involuntary attrition over the trailing 12 months, by month, department,
+      job level and location.

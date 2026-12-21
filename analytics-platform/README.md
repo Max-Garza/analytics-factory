@@ -8,7 +8,8 @@ organized by source declares an owner, and clears the demo content;
 the root [README](../README.md#commands) lists its commands. `scripts/check.py` runs every
 quality gate. `scripts/source_documents.py` reports, shows and records changes to
 [source documents](../README.md#source-documents). `scripts/briefs.py` checks
-[request briefs](#requests) and turns them into issues.
+[request briefs](#requests) and turns them into issues. `scripts/plans.py` lists what exists and
+checks and posts [plans](#plans).
 
 <!-- tasks:begin -->
 `scripts/pipeline.py` runs, serves and verifies the pipeline, which spans several tasks.
@@ -22,8 +23,8 @@ that depends on one.
 
 The `platform` plugin guides [Claude Code](https://code.claude.com/docs) through managing
 domains and tasks: it asks what it needs, runs `scripts/manage.py`, writes the documentation and
-checks the result. It also interviews people about [requests](#requests). It is optional;
-everything it does can be done by hand.
+checks the result. It also interviews people about [requests](#requests) and [plans](#plans) the
+work they need. It is optional; everything it does can be done by hand.
 
 Install it once from the repository root, for this checkout only:
 
@@ -43,9 +44,10 @@ claude plugin install platform@analytics-monorepo --scope local
 | `/platform:task-delete` | Previews, clears blocking references and deletes a task |
 | `/platform:task-sync` | Finds where a task breaks its changed source documents and fixes it |
 | `/platform:request-interview` | Interviews a business user and writes a request brief |
+| `/platform:request-plan` | Plans the work a request needs and posts the plan |
 
 Claude may use the two edit skills on its own, for example when a request contradicts the
-documentation, and asks before changing it. Only you can start a delete or sync skill.
+documentation, and asks before changing it. Only you can start a delete, sync or planning skill.
 
 A sync skill ends in a pull request, which it opens only after you approve its text. That needs
 the [`gh`](https://cli.github.com) CLI, signed in; without it, the skill gives the steps to do
@@ -96,3 +98,50 @@ git archive --format=zip --output=request-interview.zip HEAD:analytics-platform/
 There it ends by giving the requester a file to send you; continue with the commands above. An
 uploaded copy does not update itself: upload it again after a domain, the brief format or the skill
 changes.
+
+## Plans
+
+A plan says what a request needs: what already exists and is reused, what must be built, and in which
+order. It is made before any work starts, so that a missing metric, model or source is found then and
+not halfway through a build. It becomes a comment on the request's issue, for a person to approve.
+Approving a plan and creating an issue for each piece of work are not automated yet.
+
+`/platform:request-plan <issue>` makes the plan: it matches the request to what exists, and scripts do
+the rest. The [plan format](claude-plugins/platform/skills/request-plan/references/plan-format.md)
+lists what it writes, in a file under `data/plans/`, which git ignores. By hand, for issue 12:
+
+```sh
+uv run python analytics-platform/scripts/plans.py show 12
+uv run python analytics-platform/scripts/plans.py catalog
+uv run python analytics-platform/scripts/plans.py check data/plans/<name>.yml
+uv run python analytics-platform/scripts/plans.py publish 12 data/plans/<name>.yml
+uv run python analytics-platform/scripts/plans.py publish 12 data/plans/<name>.yml --yes
+```
+
+1. `show` prints the brief, its current plan and what other open requests plan to add. It refuses a
+   request labeled `needs-clarification`: settle the open points with the requester, update the brief in
+   the issue, then remove the label.
+2. `catalog` lists the loaded tables, models, metrics and finished work in the task folders, with known
+   data problems from the domains' documents. It reads the files as they are now, so nothing has to
+   be kept up to date. `scripts/catalog.py` recognizes files by their form; add a reader there for
+   another tool.
+3. `check` rejects names that do not exist and works out the rest.
+4. `publish` shows the comment, and posts it with `--yes`. Posting needs a clean checkout of the
+   latest default branch. **The comment is public.**
+
+What `check` works out, so that nobody has to remember it:
+
+- **Order:** work waits for whatever adds, changes or fills something it reads. Work that waits for
+  itself in a circle is rejected.
+- **Flags:** `pay` and `personal` come from `sensitivity` marks beside models, columns and metrics, and
+  pass on to everything built on them. No mark means that nobody marked it, not that it is safe.
+- **Blocked:** if no loaded table or domain document has the data, the plan asks a person and holds no
+  work.
+- **Doubt:** when something looks wrong, the first plan only finds out why. Work that relies on it waits
+  for the next version.
+
+Each version is a new comment. A plan can be read back only if its comment is unchanged and its author
+has a role on the repository. Two open requests cannot plan the same thing: the later one names the
+other under `shared`.
+
+The [example requests](../README.md#requesting-work) test how well the planner judges.

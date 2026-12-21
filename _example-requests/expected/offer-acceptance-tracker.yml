@@ -1,0 +1,19 @@
+summary: Both figures exist in the hiring view. Only a page that shows them is missing.
+reused:
+  - name: view:hiring
+    fit: fits
+    note: >-
+      Its acceptance rate leaves out unanswered offers, and its time to hire runs from applying to
+      the first day of work, by month applied, department and job family.
+work:
+  - id: offer-dashboard
+    title: Dashboard of offer acceptance and time to hire
+    task: business-intelligence
+    domain: hr
+    adds: [work:business-intelligence/dashboards/hr/offers]
+    reads:
+      - view:hiring.offer_acceptance_rate
+      - view:hiring.time_to_hire_days
+      - view:hiring.applied_month
+      - view:hiring.department_name
+      - view:hiring.job_family

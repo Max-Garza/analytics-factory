@@ -1,0 +1,39 @@
+summary: >-
+  The existing time to hire starts when people apply, and the request starts when the position
+  opens. The opening date is loaded but not in a mart.
+reused:
+  - name: view:hiring
+    fit: differs
+    note: >-
+      Its time to hire counts days from applying to the first day of work. The request counts them
+      from the day the position was opened.
+  - name: model:stg_ats__requisition
+    fit: fits
+    note: Holds the day each position was opened.
+work:
+  - id: position-model
+    title: Mart of positions
+    task: data-modeling
+    domain: hr
+    adds: [model:fct_requisition]
+    reads: [model:stg_ats__requisition]
+    row: One position that recruiters opened, filled or not.
+    keys: [Requisition identifier]
+    joins: [The application that filled it, by requisition identifier]
+  - id: fill-metric
+    title: Metric of time to fill
+    task: semantic-modeling
+    domain: hr
+    adds: [view:hiring.time_to_fill_days, cube:applications.time_to_fill_days]
+    reads: [model:fct_requisition]
+    definitions:
+      - term: Time to fill
+        means: >-
+          Average days from the day a position was opened to the first day of work of the person
+          hired for it, by the month they started.
+  - id: fill-report
+    title: Monthly spreadsheet of time to fill
+    task: reverse-etl
+    domain: hr
+    adds: [work:reverse-etl/spreadsheets/hr/time_to_fill]
+    reads: [view:hiring.time_to_fill_days]

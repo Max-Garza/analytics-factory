@@ -1,0 +1,385 @@
+"""Write a plan as a comment on its request issue, and read plans back from comments.
+
+Pure functions only. The comment holds the data it was written from, and a fingerprint of everything
+a reviewer sees. Reading it back repeats the rendering, so nobody can approve one thing and get
+another.
+"""
+
+import hashlib
+import io
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass
+
+from brief_format import normalize, validate_brief
+from plan_checks import Review
+from plan_format import DIFFERS, KNOWN_PROBLEM, Plan, WorkItem, read_plan, to_data
+from registry import Registry
+from request_issue import (
+    CLARIFICATION_LABEL,
+    LABEL,
+    fingerprint_marker,
+    list_gaps,
+    needs_clarification,
+    read_brief,
+)
+from ruamel.yaml import YAML
+from ruamel.yaml.error import YAMLError
+
+# About one screen, not counting the data at the end.
+VISIBLE_WORDS = 350
+# GitHub refuses longer comments.
+LONGEST_COMMENT = 65_536
+# GitHub's words for someone who was given a role on the repository or its organization.
+TRUSTED = frozenset({"OWNER", "MEMBER", "COLLABORATOR"})
+_MARKER = "<!-- request-plan: "
+_MARKER_END = " -->"
+_DATA_START = "<details><summary>Plan data, read by scripts</summary>\n\n```yaml\n"
+_DATA_END = "```\n\n</details>\n"
+
+
+@dataclass(frozen=True)
+class Stamp:
+    """What a posted plan answers, and what it was checked against."""
+
+    version: int
+    issue: int
+    brief: str
+    commit: str
+
+
+@dataclass(frozen=True)
+class Posted:
+    """A plan read back from a comment, with the order and flags it was posted with."""
+
+    stamp: Stamp
+    plan: Plan
+    review: Review
+    fingerprint: str
+
+
+@dataclass(frozen=True)
+class Comment:
+    """A comment on an issue. ``association`` is the author's relation to the repository."""
+
+    association: str
+    body: str
+    url: str = ""
+
+
+@dataclass(frozen=True)
+class Request:
+    """A request issue with its comments, oldest first."""
+
+    number: int
+    title: str
+    body: str
+    state: str = "OPEN"
+    labels: tuple[str, ...] = ()
+    comments: tuple[Comment, ...] = ()
+
+
+def brief_fingerprint(body: str) -> str:
+    """Return the identifier of the brief that an issue holds now."""
+    return fingerprint_marker(read_brief(body)).split()[2]
+
+
+def refusals(request: Request, registry: Registry) -> list[str]:
+    """Say why a request cannot be planned, and what to do about it. Empty if it can."""
+    found = []
+    where = f"issue #{request.number}"
+    if request.state != "OPEN":
+        found.append(f"{where} is closed: reopen it to plan it")
+    if LABEL not in request.labels:
+        found.append(f"{where} has no '{LABEL}' label, so nobody has accepted it as a request")
+    text = read_brief(request.body)
+    if not text.strip():
+        return [*found, f"{where} holds no brief: create requests with briefs.py"]
+    return found + brief_refusals(text, registry, where, CLARIFICATION_LABEL in request.labels)
+
+
+def brief_refusals(
+    text: str, registry: Registry, where: str = "the brief", labeled: bool = False
+) -> list[str]:
+    """Say why a brief cannot be planned. Empty if it can.
+
+    Args:
+        text: The brief.
+        registry: Parsed registries.
+        where: What to call it in messages.
+        labeled: Whether its issue is still marked as needing clarification.
+    """
+    brief, problems = validate_brief(text, registry)
+    if problems:
+        return [f"{where}: {problem}" for problem in problems]
+    if needs_clarification(brief):
+        return [
+            f"{where} is too vague to plan. Settle these with the requester, update the brief in "
+            f"the issue, then remove the '{CLARIFICATION_LABEL}' label:",
+            *(f"  {gap}" for gap in list_gaps(brief)),
+        ]
+    if labeled:
+        return [
+            f"{where} is still labeled '{CLARIFICATION_LABEL}': if its brief is settled, remove "
+            "the label"
+        ]
+    return []
+
+
+def reviewers(plan: Plan, domains: Sequence[str], registry: Registry) -> tuple[str, ...]:
+    """Return who should review a plan, once each.
+
+    Args:
+        plan: The plan.
+        domains: The brief's domains, the main one first.
+        registry: Parsed registries, which say who the code owners are.
+    """
+    slugs = [*domains[:1], *(item.domain for item in plan.work)]
+    return tuple(
+        dict.fromkeys(owner for slug in slugs for owner in registry.domains[slug].code_owners)
+    )
+
+
+def build_comment(plan: Plan, review: Review, stamp: Stamp, owners: Sequence[str]) -> str:
+    """Build the comment that posts a plan.
+
+    Args:
+        plan: A plan without problems.
+        review: What the checks worked out for it.
+        stamp: What it answers and was checked against.
+        owners: Who should review it.
+    """
+    text = _render(plan, review, stamp)
+    return (
+        f"{' '.join(owners)}: please review plan {stamp.version}. Nothing is to be built until it "
+        f"is approved.\n\n{_MARKER}{_fingerprint(text)}{_MARKER_END}\n\n{text}"
+    )
+
+
+def count_visible_words(plan: Plan, review: Review) -> int:
+    """Count what a reviewer has to read, without the data at the end."""
+    return len(_visible(plan, review, Stamp(1, 1, "", "")).split())
+
+
+def is_plan(body: str) -> bool:
+    """Say whether a comment claims to be a plan."""
+    return _MARKER in body
+
+
+def read_comment(body: str) -> tuple[Posted | None, str]:
+    """Read a plan back from its comment.
+
+    Returns:
+        The plan, or None with the reason why it cannot be relied on.
+    """
+    _, found, rest = normalize(body).partition(_MARKER)
+    fingerprint, ended, text = rest.partition(_MARKER_END)
+    if not found or not ended:
+        return None, "it is not a plan"
+    changed = "it was changed after it was posted"
+    text = normalize(text)
+    if _fingerprint(text) != fingerprint:
+        return None, changed
+    data = text.partition(_DATA_START)[2].removesuffix(_DATA_END)
+    try:
+        values = YAML(typ="safe", pure=True).load(data)
+        plan, problems = read_plan(values["plan"])
+        stamp = Stamp(**values["posted"])
+        review = _read_review(plan, values["worked_out"])
+        if problems or _render(plan, review, stamp) != text:
+            return None, changed
+    except (YAMLError, KeyError, TypeError, AttributeError):
+        return None, changed
+    return Posted(stamp, plan, review, fingerprint), ""
+
+
+def current_plan(comments: Sequence[Comment]) -> tuple[Posted | None, int, list[str]]:
+    """Find the plan that counts among an issue's comments.
+
+    Only people with a role on the repository can post one; anyone can comment.
+
+    Returns:
+        The latest plan that reads back exactly, how many were posted, and a note for each one that
+        does not.
+    """
+    current, notes = None, []
+    posted = [item for item in comments if item.association in TRUSTED and is_plan(item.body)]
+    for item in posted:
+        read, reason = read_comment(item.body)
+        if read:
+            current = read
+        else:
+            notes.append(f"{item.url or 'a plan'} is ignored: {reason}")
+    return current, len(posted), notes
+
+
+def overlap_problems(plan: Plan, others: Mapping[int, Plan]) -> list[str]:
+    """Report work that another open request already plans, and work it no longer does.
+
+    Args:
+        plan: The plan to post.
+        others: The current plan of each other open request, by issue number.
+    """
+    found = []
+    for item in plan.work:
+        for name in item.adds:
+            found += [
+                f"{item.id}: '{name}' is already planned in #{number}: list it under 'shared', or "
+                "settle with its owner which request builds it"
+                for number, other in others.items()
+                if name in _added(other)
+            ]
+    for shared in plan.shared:
+        if shared.issue not in others:
+            found.append(f"shared: #{shared.issue} is not another open request with a plan")
+        elif shared.name not in _added(others[shared.issue]):
+            found.append(f"shared: the current plan of #{shared.issue} does not add {shared.name}")
+    return found
+
+
+def describe_planned(others: Mapping[int, Plan]) -> list[str]:
+    """List what other open requests will add, with definitions, to compare meanings."""
+    lines = []
+    for number, plan in others.items():
+        for item in plan.work:
+            if item.adds:
+                lines.append(f"#{number} {item.id}: {item.title}. Adds {', '.join(item.adds)}")
+                lines += [f"  {each.term}: {each.means}" for each in item.definitions]
+                lines += [f"  One row is: {item.row}"] if item.row else []
+    return lines
+
+
+def same_plan(first: Plan, second: Plan) -> bool:
+    """Say whether two plans differ in nothing but the note about what changed."""
+    one, other = to_data(first), to_data(second)
+    return {**one, "changed": ""} == {**other, "changed": ""}
+
+
+def _added(plan: Plan) -> set[str]:
+    return {name for item in plan.work for name in item.adds}
+
+
+def _fingerprint(text: str) -> str:
+    return hashlib.sha256(normalize(text).encode()).hexdigest()
+
+
+def _render(plan: Plan, review: Review, stamp: Stamp) -> str:
+    data = {
+        "posted": vars(stamp),
+        "plan": to_data(plan),
+        # Kept because the catalog they came from will have moved on.
+        "worked_out": {
+            "order": [item.id for item in review.order],
+            **{
+                key: {name: list(values) for name, values in getattr(review, key).items()}
+                for key in ("blocked_by", "flags", "affects")
+            },
+        },
+    }
+    return f"{_visible(plan, review, stamp)}\n{_DATA_START}{dump(data)}{_DATA_END}"
+
+
+def dump(data: Mapping) -> str:
+    """Write plain data as YAML, in its own order."""
+    yaml = YAML()
+    yaml.default_flow_style = False
+    yaml.width = 100
+    yaml.indent(mapping=2, sequence=4, offset=2)
+    output = io.StringIO()
+    yaml.dump(data, output)
+    return output.getvalue()
+
+
+def _read_review(plan: Plan, data: Mapping) -> Review:
+    items = {item.id: item for item in plan.work}
+    return Review(
+        order=tuple(items[name] for name in data["order"]),
+        **{
+            key: {name: tuple(values) for name, values in data[key].items()}
+            for key in ("blocked_by", "flags", "affects")
+        },
+    )
+
+
+def _visible(plan: Plan, review: Review, stamp: Stamp) -> str:
+    """Write what the reviewer reads."""
+    count = len(plan.work)
+    if plan.blockers:
+        outcome = "blocked, because data is missing"
+    elif not count:
+        outcome = "nothing needs building"
+    else:
+        outcome = "1 piece of work" if count == 1 else f"{count} pieces of work"
+    lines = [f"## Plan {stamp.version}: {outcome}", "", plan.summary, ""]
+    if plan.changed:
+        lines += [f"**What changed:** {plan.changed}", ""]
+    for blocker in plan.blockers:
+        lines += [
+            f"**Missing:** {blocker.missing} Looked in {_names(blocker.looked_in)}.",
+            f"**To find out:** {blocker.ask}",
+            "",
+        ]
+    lines += _section("Already there", [_reused_line(item) for item in plan.reused])
+    lines += _section(
+        "Expected from another request",
+        [f"- `{item.name}`, from #{item.issue}" for item in plan.shared],
+    )
+    numbers = {item.id: number for number, item in enumerate(review.order, start=1)}
+    work = [line for item in review.order for line in _work_lines(item, review, numbers)]
+    lines += _section("To do, in this order", work)
+    terms = [each for item in review.order for each in item.definitions]
+    lines += _section(
+        "Definitions",
+        [f"- **{each.term}:** {each.means}" for each in dict.fromkeys(terms)],
+    )
+    lines += _section("Risks", [f"- {risk}" for risk in plan.risks])
+    lines += _section("Questions", [f"- For the {q.to}: {q.ask}" for q in plan.questions])
+    return "\n".join(lines)
+
+
+def _section(title: str, lines: Sequence[str]) -> list[str]:
+    return [f"**{title}**", "", *lines, ""] if lines else []
+
+
+def _names(names: Sequence[str]) -> str:
+    return ", ".join(f"`{name}`" for name in names)
+
+
+def _reused_line(item: object) -> str:
+    if item.fit == DIFFERS:
+        return f"- `{item.name}` **may not fit, defined differently:** {item.note}"
+    if item.fit == KNOWN_PROBLEM:
+        return (
+            f"- `{item.name}` **has a known problem:** {item.note} "
+            f'`{item.document}` says: "{item.says}"'
+        )
+    return f"- `{item.name}`: {item.note}"
+
+
+def _work_lines(item: WorkItem, review: Review, numbers: Mapping[str, int]) -> list[str]:
+    number = numbers[item.id]
+    flags = "".join(f" `{flag}`" for flag in review.flags[item.id])
+    lines = [f"{number}. **{item.title}** ({item.task}, {item.domain}){flags}"]
+    facts = [
+        ("Adds", _names(item.adds)),
+        ("Changes", _names(item.changes)),
+        ("Also affects", _names(review.affects.get(item.id, ()))),
+        ("Diagnoses", _names(item.diagnoses)),
+        ("People enter data in", _names(item.records)),
+        ("Reads", _names(item.reads)),
+        ("Reads as it is today", _names(item.reads_current)),
+        ("One row is", item.row.rstrip(".")),
+        ("Keys", ", ".join(item.keys)),
+        ("Joins", ", ".join(item.joins)),
+        ("Data described in", _names((item.described_in,)) if item.described_in else ""),
+        (
+            "Blocked by",
+            ", ".join(str(n) for n in sorted(numbers[b] for b in _blockers(item, review))),
+        ),
+    ]
+    indent = " " * (len(str(number)) + 2)
+    lines += [f"{indent}- {label}: {value}" for label, value in facts if value]
+    return lines
+
+
+def _blockers(item: WorkItem, review: Review) -> tuple[str, ...]:
+    return review.blocked_by.get(item.id, ())

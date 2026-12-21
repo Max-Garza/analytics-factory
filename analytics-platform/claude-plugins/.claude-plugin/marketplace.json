@@ -8,7 +8,7 @@
     {
       "name": "platform",
       "source": "./platform",
-      "description": "Manage the repository's domains and tasks, and interview people about analytics requests."
+      "description": "Manage the repository's domains and tasks, interview people about analytics requests and plan the work."
     }
   ]
 }

@@ -26,6 +26,10 @@ The dbt project: staging, intermediate and mart models, with their tests and doc
 - No dbt packages are used, so there is nothing to download.
 - Published files have no access control, so think before adding a sensitive column to a mart.
   The demo publishes synthetic salaries.
+- Mark sensitive columns, or a whole model, with `sensitivity` under `config.meta`: `pay` for salary
+  amounts and pay bands, `personal` for anything that identifies one person, identifiers included.
+  Plans for new work are flagged from these marks. No mark means nobody marked it, not that it is
+  safe.
 
 ## Run dbt by hand
 

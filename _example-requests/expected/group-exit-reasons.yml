@@ -1,0 +1,32 @@
+summary: >-
+  Nothing holds HR's groups. It takes a table for them, a screen to fill it, and then the group
+  beside each exit.
+reused:
+  - name: model:fct_termination
+    fit: known-problem
+    note: Holds the reason of each exit. Exits without one cannot get a group.
+    document: domains/hr/sources/hris.md
+    says: Many terminations have no `reason_code`.
+work:
+  - id: group-table
+    title: Table of reason groups
+    task: data-modeling
+    domain: hr
+    adds: [seed:exit_reason_group]
+  - id: group-tool
+    title: Screen for sorting reasons into groups
+    task: business-intelligence
+    domain: hr
+    adds: [work:business-intelligence/write-tools/hr/exit_reasons]
+    records: [seed:exit_reason_group]
+    reads: [model:fct_termination.reason_code]
+  - id: group-on-exits
+    title: Show the group beside each exit
+    task: data-modeling
+    domain: hr
+    adds: [model:fct_termination.reason_group]
+    reads: [seed:exit_reason_group]
+    definitions:
+      - term: Reason group
+        means: >-
+          HR's group for the recorded reason. Empty if the exit has no reason or it is not sorted.

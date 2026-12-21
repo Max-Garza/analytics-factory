@@ -9,9 +9,32 @@ models:
         primary_domain: hr
     columns:
       - name: employee_id
+        config:
+          meta:
+            sensitivity: [personal]
         data_tests:
           - unique
           - not_null
+      - name: first_name
+        description: First name.
+        config:
+          meta:
+            sensitivity: [personal]
+      - name: last_name
+        description: Last name.
+        config:
+          meta:
+            sensitivity: [personal]
+      - name: personal_email
+        description: Home email, if given.
+        config:
+          meta:
+            sensitivity: [personal]
+      - name: work_email
+        description: Company email.
+        config:
+          meta:
+            sensitivity: [personal]
   - name: stg_hris__job_profile
     description: Jobs and their pay bands.
     config:
@@ -23,6 +46,16 @@ models:
         data_tests:
           - unique
           - not_null
+      - name: pay_band_min
+        description: Lowest annual salary of the band.
+        config:
+          meta:
+            sensitivity: [pay]
+      - name: pay_band_max
+        description: Highest annual salary of the band.
+        config:
+          meta:
+            sensitivity: [pay]
   - name: stg_hris__job_assignment
     description: Effective-dated job history.
     config:
@@ -34,6 +67,16 @@ models:
         data_tests:
           - unique
           - not_null
+      - name: employee_id
+        description: Employment record.
+        config:
+          meta:
+            sensitivity: [personal]
+      - name: manager_employee_id
+        description: Manager's employment record.
+        config:
+          meta:
+            sensitivity: [personal]
   - name: stg_hris__compensation
     description: Effective-dated salary history.
     config:
@@ -45,6 +88,16 @@ models:
         data_tests:
           - unique
           - not_null
+      - name: employee_id
+        description: Employment record.
+        config:
+          meta:
+            sensitivity: [personal]
+      - name: annual_salary
+        description: Yearly salary in whole currency units.
+        config:
+          meta:
+            sensitivity: [pay]
   - name: stg_hris__termination
     description: One row per ended employment.
     config:
@@ -53,6 +106,9 @@ models:
         primary_domain: hr
     columns:
       - name: employee_id
+        config:
+          meta:
+            sensitivity: [personal]
         data_tests:
           - unique
           - not_null

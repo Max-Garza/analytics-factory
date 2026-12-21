@@ -1,0 +1,45 @@
+summary: >-
+  Positions are loaded, but no mart has one row per position: the application mart leaves out
+  positions nobody applied to. It takes a model, a metric and a page.
+reused:
+  - name: model:stg_ats__requisition
+    fit: fits
+    note: One row per position, with the dates it was opened and filled.
+work:
+  - id: position-model
+    title: Mart of positions
+    task: data-modeling
+    domain: hr
+    adds: [model:fct_requisition]
+    reads: [model:stg_ats__requisition]
+    row: One position that recruiters opened, filled or not.
+    keys: [Requisition identifier]
+    joins:
+      - Org unit, by its code, with retired units replaced by their successor
+      - Job, by job code
+      - Location, by its code
+  - id: position-metrics
+    title: Metrics of open positions and days open
+    task: semantic-modeling
+    domain: hr
+    adds:
+      - cube:requisitions
+      - view:positions
+      - view:positions.open_positions
+      - view:positions.average_days_open
+    reads: [model:fct_requisition]
+    definitions:
+      - term: Open positions
+        means: Positions that no offer has filled by the last day of the data.
+      - term: Average days open
+        means: >-
+          Days from opening to being filled, or to the last day of the data if still open,
+          averaged over positions.
+  - id: position-dashboard
+    title: Dashboard of open positions
+    task: business-intelligence
+    domain: hr
+    adds: [work:business-intelligence/dashboards/hr/positions]
+    reads:
+      - view:positions.open_positions
+      - view:positions.average_days_open

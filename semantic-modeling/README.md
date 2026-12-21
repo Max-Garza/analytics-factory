@@ -15,6 +15,9 @@ cube and view names `meta.primary_domain`, and everything a consumer can see has
 Cubes read the published marts with `read_parquet('<mart>.parquet')`, never the warehouse, so
 the pipeline can rebuild while Cube is running.
 
+Mark a member that shows pay or identifies one person with `meta.sensitivity`, using the same values
+as the [models](../data-modeling/README.md#conventions).
+
 ## Run it
 
 Cube needs [Node.js](https://nodejs.org/) 20 or later. No container runtime is used. From the

@@ -6,6 +6,7 @@ import operations
 import pytest
 from brief_format import BUSINESS_AREAS, FORMAT_REFERENCE
 from codeowners import CODEOWNERS
+from plan_format import PLAN_REFERENCE
 from registry import BusinessOwner
 from ruamel.yaml import YAML
 
@@ -57,15 +58,25 @@ def test_validate_reports_stale_code_owners(synced: dict[str, str]) -> None:
     assert operations.validate(apply(synced, operations.plan_codeowners(synced))) == []
 
 
-@pytest.mark.parametrize("path", [BUSINESS_AREAS, FORMAT_REFERENCE])
+@pytest.mark.parametrize("path", [BUSINESS_AREAS, FORMAT_REFERENCE, PLAN_REFERENCE])
 def test_validate_reports_missing_skill_references(path: str, synced: dict[str, str]) -> None:
-    """The interview skill cannot work without them."""
+    """The request skills cannot work without them."""
     del synced[path]
 
     [problem] = operations.validate(synced)
 
     assert problem.startswith(path)
     assert "manage.py sync" in problem
+
+
+def test_validate_reports_a_hand_edited_plan_format(synced: dict[str, str]) -> None:
+    """The planner would write fields that the scripts reject."""
+    synced[PLAN_REFERENCE] += "| `mood` |  | How it feels. |\n"
+
+    [problem] = operations.validate(synced)
+
+    assert problem.startswith(PLAN_REFERENCE)
+    assert operations.validate(apply(synced, operations.plan_sync(synced))) == []
 
 
 def test_validate_reports_a_stale_business_area(synced: dict[str, str]) -> None:
