@@ -1,0 +1,26 @@
+summary: No source holds training records, so nothing can be planned until someone finds them.
+reused:
+  - name: model:fct_employee_month
+    fit: known-problem
+    note: >-
+      Says who was employed at the end of a month, and in which org unit on that day. Some staff
+      are still under a team retired in 2024, which may place them in the wrong department.
+    document: domains/hr/sources/hris.md
+    says: Some rows use an org unit code retired by the reorganization.
+blockers:
+  - missing: Who completed which training, and when.
+    looked_in:
+      - domains/hr/sources/hris.md
+      - domains/hr/sources/ats.md
+      - domains/master/sources/master-data.md
+    ask: Which system records training, who owns it, and can the analytics team receive its data?
+questions:
+  - ask: >-
+      The data ends 2026-11-30. Will 31 December 2026 be loaded before the reminders are due?
+    to: code-owner
+  - ask: >-
+      Can the stewards enter which team replaced each retired one, with the org mapping write tool,
+      before shares by department are worked out?
+    to: code-owner
+  - ask: Who may see the result? A small department could show who did not finish the training.
+    to: requester

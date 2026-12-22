@@ -7,6 +7,7 @@ from pathlib import Path
 
 import briefs
 import manage
+import plans
 import pytest
 import source_documents
 from ruamel.yaml import YAML
@@ -28,6 +29,7 @@ def split_skill(text: str) -> tuple[dict, str]:
 PARSERS = {
     "briefs.py": briefs.build_parser,
     "manage.py": manage.build_parser,
+    "plans.py": plans.build_parser,
     "source_documents.py": source_documents.build_parser,
 }
 
@@ -86,7 +88,7 @@ def test_manifests_agree() -> None:
 
 def test_expected_skills_exist() -> None:
     """Each thing that can be done to a domain or a task has a skill, and so do requests."""
-    assert set(SKILLS) == {"request-interview"} | {
+    assert set(SKILLS) == {"request-interview", "request-plan"} | {
         f"{kind}-{action}"
         for kind in ("domain", "task")
         for action in ("onboard", "edit", "delete", "sync")
@@ -105,6 +107,13 @@ def test_the_interview_works_without_the_repository() -> None:
     # Named only to tell whether the last step applies.
     outside = [path for path in paths if not (folder / path).is_file()]
     assert outside == ["analytics-platform/scripts/briefs.py"]
+
+
+def test_only_a_person_starts_planning() -> None:
+    """It reads what strangers wrote, so nothing they write may start it."""
+    header, _ = split_skill(SKILLS["request-plan"].read_text("utf-8"))
+
+    assert header["disable-model-invocation"] is True
 
 
 @pytest.mark.parametrize("folder", SKILLS)

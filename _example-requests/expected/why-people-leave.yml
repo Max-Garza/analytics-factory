@@ -1,0 +1,38 @@
+summary: >-
+  The reasons are recorded for each exit, but many are missing or vague. One analysis can answer
+  the question and must say how much is unknown.
+reused:
+  - name: model:fct_termination
+    fit: known-problem
+    note: >-
+      Holds the reason, type and org unit of each exit. Departments may differ in how often a
+      reason is missing.
+    document: domains/hr/sources/hris.md
+    says: Many terminations have no `reason_code`.
+  - name: model:fct_termination.tenure_months
+    fit: differs
+    note: >-
+      Counts month boundaries, not full months, so it can put an exit on the wrong side of the
+      first year. The hire date gives the exact time.
+  - name: model:dim_employee
+    fit: fits
+    note: Gives the hire date of each employment.
+  - name: model:dim_org_unit
+    fit: fits
+    note: Gives the department of each org unit.
+work:
+  - id: reasons-analysis
+    title: Compare reasons for leaving between departments
+    task: data-analysis
+    domain: hr
+    adds: [work:data-analysis/hr/exit_reasons]
+    reads:
+      - model:fct_termination.employee_id
+      - model:fct_termination.reason_code
+      - model:fct_termination.termination_type
+      - model:fct_termination.termination_date
+      - model:fct_termination.org_unit_code
+      - model:dim_employee.hire_date
+      - model:dim_org_unit.department_name
+risks:
+  - Small departments have few exits, so differences may be chance.

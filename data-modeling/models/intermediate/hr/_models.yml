@@ -16,6 +16,9 @@ models:
         description: >
           Empty if no record matches, or more than one does. The name rule relies on the start
           date being recorded identically in both systems.
+        config:
+          meta:
+            sensitivity: [personal]
         data_tests:
           - unique
 
@@ -39,6 +42,9 @@ models:
         primary_domain: hr
     columns:
       - name: employee_id
+        config:
+          meta:
+            sensitivity: [personal]
         data_tests:
           - unique
           - not_null

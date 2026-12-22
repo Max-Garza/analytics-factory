@@ -1,0 +1,23 @@
+summary: >-
+  The cause is not known, so the first step is to find it. A correction, if one is needed, is
+  planned after that.
+reused:
+  - name: view:workforce_overview
+    fit: fits
+    note: The dashboard takes its exits and headcount from here.
+work:
+  - id: exits-diagnosis
+    title: Find out why the dashboard and HR count different exits in Finance
+    task: data-analysis
+    domain: hr
+    adds: [work:data-analysis/hr/finance_exits]
+    diagnoses: [work:business-intelligence/dashboards/hr/attrition]
+    reads: [view:workforce_overview]
+risks:
+  - The dashboard may be right and HR's count wrong, for example if the two place people who changed
+    department differently.
+questions:
+  - ask: Can HR share how its count of 9 was made, without names?
+    to: requester
+  - ask: Who may see the finding? It compares individual exits.
+    to: requester

@@ -7,6 +7,7 @@ outside a domain that spells out one of its paths would block deleting that doma
 from dataclasses import dataclass
 from pathlib import Path
 
+from data_generation.organization import DEPARTMENTS
 from data_generation.tables import TABLES
 
 REGENERATE = "uv run python -m data_generation docs"
@@ -40,7 +41,9 @@ SOURCES: dict[str, Source] = {
         records=(
             "Data stewards maintain it. Org units are never deleted: the reorganization of "
             "2024-04-01 retired some teams and created their successors, some under another "
-            "department."
+            "department. The departments are "
+            + ", ".join(department.name for department in DEPARTMENTS)
+            + "."
         ),
         limitations={
             "no_successor_mapping": "Nothing records which new team replaced which retired one.",

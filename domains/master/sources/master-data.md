@@ -10,7 +10,7 @@ The reference source for org units, locations and the company calendar, modeled 
 
 ## How records come to be
 
-Data stewards maintain it. Org units are never deleted: the reorganization of 2024-04-01 retired some teams and created their successors, some under another department.
+Data stewards maintain it. Org units are never deleted: the reorganization of 2024-04-01 retired some teams and created their successors, some under another department. The departments are Engineering, Product, Customer Operations, Field Services, Finance, People.
 
 ## Known limitations
 

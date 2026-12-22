@@ -42,6 +42,7 @@ Ruff, SQLFluff, yamllint, pytest, pre-commit and GitHub Actions for development.
 | [`predictive-modeling/`](predictive-modeling/README.md) | Rule engines and machine learning |
 | [`reverse-etl/`](reverse-etl/README.md) | Deliverables produced from warehouse data |
 | [`_data-generation/`](_data-generation/README.md) | Synthetic source data |
+| `_example-requests/` | Made-up requests that test the planner, part of the demo |
 | `_example-sops/` | Made-up procedures and standards, part of the demo |
 
 ## Setup
@@ -125,8 +126,14 @@ Work starts with a request. [An interview](analytics-platform/README.md#requests
 what a business user wants into a brief, and a script turns the brief into a GitHub issue. A request
 too vague to assign tasks is raised to the code owners of its domain. All requests here are made up.
 
-This is the first step of a planned "analytics factory". Triaging requests, breaking them into tasks,
-building them and handing back the result are not automated yet.
+[A plan](analytics-platform/README.md#plans) comes next. Claude matches the request to what the
+repository already has, and scripts check the result and work out the order. The plan is a comment on
+the issue that says what is reused, what is missing and what to build first. If no source has the
+data, it asks instead. `_example-requests/` holds made-up requests that test this step.
+
+These are the first steps of a planned "analytics factory". Approving a plan, creating an issue for
+each piece of work, building it and handing back the result are not automated yet. Its
+[limitations](analytics-platform/docs/limitations.md) say what a real one would still have to solve.
 
 ## Domains and ownership
 
@@ -208,7 +215,7 @@ editing, deleting and syncing domains and tasks. To run the commands yourself, u
 | Command | What it does |
 |---|---|
 | `validate` | Lists every inconsistency. The check command runs the same validation |
-| `sync` | Creates missing domain folders and regenerates code owners and the [interview skill's reference](analytics-platform/README.md#requests) |
+| `sync` | Creates missing domain folders and regenerates code owners and the [request skills' references](analytics-platform/README.md#requests) |
 | `codeowners` | Regenerates `.github/CODEOWNERS`; run it after changing an `ownership.yml` |
 | `domain onboard <slug> --name <name> --description <text> --business-owner <role> <name> <email> --code-owner <@handle>` | Adds a domain and its folders |
 | `domain delete <slug>` | Lists what would be removed; add `--yes` to remove it |
@@ -237,9 +244,9 @@ uv run python analytics-platform/scripts/manage.py demo clear --yes
 
 The first lists the changes; the second applies them. It removes the `hr` domain with its
 documentation and work, resets `master` to what a newly added domain has, deletes the source
-folders either of them owns, deletes `data/` and `_example-sops/`, and stops other entries
-listing anything it removed. It also deletes the `cleared-demo.yml` workflow, which tries these
-steps on every pull request here and would have nothing left to clear.
+folders either of them owns, deletes `data/`, `_example-requests/` and `_example-sops/`, and stops
+other entries listing anything it removed. It also deletes the `cleared-demo.yml` workflow, which
+tries these steps on every pull request here and would have nothing left to clear.
 The structure, the platform and the data generator are untouched, so you can still generate the
 demo data. It refuses once `hr` is gone, and while anything it would keep depends on what it
 would remove.

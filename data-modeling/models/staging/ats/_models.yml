@@ -9,9 +9,27 @@ models:
         primary_domain: hr
     columns:
       - name: candidate_id
+        config:
+          meta:
+            sensitivity: [personal]
         data_tests:
           - unique
           - not_null
+      - name: first_name
+        description: First name.
+        config:
+          meta:
+            sensitivity: [personal]
+      - name: last_name
+        description: Last name.
+        config:
+          meta:
+            sensitivity: [personal]
+      - name: email
+        description: Address the profile was created with.
+        config:
+          meta:
+            sensitivity: [personal]
   - name: stg_ats__requisition
     description: A request to fill one position.
     config:
@@ -34,6 +52,11 @@ models:
         data_tests:
           - unique
           - not_null
+      - name: candidate_id
+        description: Candidate profile.
+        config:
+          meta:
+            sensitivity: [personal]
   - name: stg_ats__application_event
     description: Activity log of application stages.
     config:

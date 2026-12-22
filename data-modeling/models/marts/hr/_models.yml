@@ -21,8 +21,14 @@ models:
         description: 1 (entry) to 4 (lead).
       - name: pay_band_min
         description: Lowest annual salary of the band.
+        config:
+          meta:
+            sensitivity: [pay]
       - name: pay_band_max
         description: Highest annual salary of the band.
+        config:
+          meta:
+            sensitivity: [pay]
 
   - name: dim_employee
     description: One row per employment record. Someone who returns has more than one.
@@ -33,6 +39,9 @@ models:
     columns:
       - name: employee_id
         description: Identifier of the employment record.
+        config:
+          meta:
+            sensitivity: [personal]
         data_tests:
           - unique
           - not_null
@@ -68,6 +77,9 @@ models:
                 field: location_code
       - name: manager_employee_id
         description: Latest manager; empty for managers.
+        config:
+          meta:
+            sensitivity: [personal]
         data_tests:
           - relationships:
               arguments:
@@ -95,6 +107,9 @@ models:
     columns:
       - name: employee_id
         description: Employment record.
+        config:
+          meta:
+            sensitivity: [personal]
         data_tests:
           - not_null
           - relationships:
@@ -151,6 +166,9 @@ models:
     columns:
       - name: employee_id
         description: Employment record that ended.
+        config:
+          meta:
+            sensitivity: [personal]
         data_tests:
           - unique
           - not_null
@@ -214,6 +232,9 @@ models:
           - not_null
       - name: candidate_id
         description: Candidate profile; one person may have several.
+        config:
+          meta:
+            sensitivity: [personal]
       - name: requisition_id
         description: Position applied for.
       - name: org_unit_code
@@ -274,6 +295,9 @@ models:
         description: Proposed first day.
       - name: employee_id
         description: Employment record, when matched.
+        config:
+          meta:
+            sensitivity: [personal]
         data_tests:
           - relationships:
               arguments:
@@ -302,6 +326,9 @@ models:
           - not_null
       - name: employee_id
         description: Employment record.
+        config:
+          meta:
+            sensitivity: [personal]
         data_tests:
           - not_null
           - relationships:
@@ -344,6 +371,9 @@ models:
                 field: location_code
       - name: manager_employee_id
         description: Manager; empty for managers.
+        config:
+          meta:
+            sensitivity: [personal]
         data_tests:
           - relationships:
               arguments:
@@ -368,6 +398,9 @@ models:
           - not_null
       - name: employee_id
         description: Employment record.
+        config:
+          meta:
+            sensitivity: [personal]
         data_tests:
           - not_null
           - relationships:
@@ -386,6 +419,9 @@ models:
           - not_null
       - name: annual_salary
         description: Yearly salary in whole currency units.
+        config:
+          meta:
+            sensitivity: [pay]
         data_tests:
           - not_null
       - name: currency

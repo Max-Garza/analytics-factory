@@ -17,6 +17,7 @@ from brief_format import build_references
 from codeowners import CODEOWNERS, build_codeowners
 from documents import is_under, listings, parse_record, record_path, render_record
 from marked_parts import without_marked_parts
+from plan_format import build_plan_reference
 from registry import (
     DOCUMENTS_FIELD,
     DOMAIN_REGISTRY,
@@ -47,7 +48,12 @@ SYNC = "uv run python analytics-platform/scripts/manage.py sync"
 DEMO_DOMAIN = "hr"
 # Demo content outside the domain folders and source folders, which are found from the
 # registries. Add to this when a change puts demo content anywhere else.
-DEMO_PATHS = ("_example-sops", "data", ".github/workflows/cleared-demo.yml")
+DEMO_PATHS = (
+    "_example-requests",
+    "_example-sops",
+    "data",
+    ".github/workflows/cleared-demo.yml",
+)
 # Platform files and folders that only serve the demo's tasks. Folder and name are kept apart
 # because a full path here would count as a reference to something being removed.
 _SCRIPTS = "analytics-platform/scripts"
@@ -100,7 +106,7 @@ def validate(files: Snapshot) -> list[str]:
     if not registry_problems:
         problems += [
             f"{path}: missing or out of date (run '{SYNC}')"
-            for path, text in build_references(registry).items()
+            for path, text in _references_for_skills(registry).items()
             if files.get(path) != text
         ]
     return problems
@@ -637,7 +643,11 @@ def _references(files: Snapshot, pattern: str) -> list[str]:
 
 def _generated(registry: Registry, declared: Mapping[str, Ownership]) -> dict[str, str]:
     """Build every file that is generated from the registries."""
-    return {CODEOWNERS: build_codeowners(registry, declared), **build_references(registry)}
+    return {CODEOWNERS: build_codeowners(registry, declared), **_references_for_skills(registry)}
+
+
+def _references_for_skills(registry: Registry) -> dict[str, str]:
+    return {**build_references(registry), **build_plan_reference()}
 
 
 def _with_generated(files: Snapshot, writes: dict[str, str], removes: tuple[str, ...] = ()) -> Plan:

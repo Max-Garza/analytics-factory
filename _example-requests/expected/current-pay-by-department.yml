@@ -1,0 +1,46 @@
+summary: >-
+  Salaries are recorded in a mart, but no metric exposes them. Pay needs a metric first, and then
+  a page.
+reused:
+  - name: model:fct_compensation
+    fit: fits
+    note: One row per salary of an employment record. The one without a next date is in force.
+  - name: model:dim_employee
+    fit: fits
+    note: Says who is still employed, with their latest department and job.
+work:
+  - id: pay-metrics
+    title: Make current average salary available as a metric
+    task: semantic-modeling
+    domain: hr
+    adds:
+      - cube:compensation
+      - view:pay_overview
+      - view:pay_overview.average_salary
+      - view:pay_overview.department_name
+      - view:pay_overview.job_family
+    reads:
+      - model:fct_compensation.annual_salary
+      - model:fct_compensation.next_effective_date
+      - model:dim_employee.is_active
+      - model:dim_employee.org_unit_code
+      - model:dim_employee.job_code
+    definitions:
+      - term: Average salary
+        means: >-
+          Yearly salary in force today, averaged over the people employed today. Each employment
+          record counts once.
+  - id: pay-dashboard
+    title: Dashboard of average salary by department
+    task: business-intelligence
+    domain: hr
+    adds: [work:business-intelligence/dashboards/hr/pay]
+    reads:
+      - view:pay_overview.average_salary
+      - view:pay_overview.department_name
+      - view:pay_overview.job_family
+risks:
+  - The average of a small group can reveal one person's salary.
+questions:
+  - ask: How few people may a group have and still be shown?
+    to: requester

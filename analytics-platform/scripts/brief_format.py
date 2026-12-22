@@ -277,7 +277,7 @@ def validate_brief(text: str, registry: Registry) -> tuple[Brief, list[str]]:
         problems += check(brief)
     problems += _domain_problems(brief, registry)
     problems += _deadline_problems(brief.sections.get(DEADLINE, ""))
-    problems += _publishing_problems(text)
+    problems += _brief_publishing_problems(text)
     return brief, problems
 
 
@@ -377,24 +377,32 @@ def _deadline_problems(text: str) -> Iterator[str]:
         )
 
 
-def _publishing_problems(text: str) -> Iterator[str]:
+def _brief_publishing_problems(text: str) -> Iterator[str]:
     """Report what must not reach a public issue, wherever in the text it is."""
     where = "the title"
     found = []
     for line in normalize(text).splitlines():
         if line.startswith("## "):
             where = f"'{line[3:].strip()}'"
-        for match in _EMAIL.finditer(line):
-            if match[1].lower() not in EMAIL_DOMAINS:
-                found.append(
-                    f"{where} contains the address '{match[0]}': only example addresses may be "
-                    f"published ({', '.join(EMAIL_DOMAINS)})"
-                )
-        for mention in _MENTION.findall(_EMAIL.sub(" ", line)):
-            found.append(f"{where} contains '{mention}', which could notify someone on GitHub")
-        if "<!--" in line:
-            found.append(f"{where} contains a hidden comment")
+        found += [f"{where} {problem}" for problem in publishing_problems(line)]
     yield from dict.fromkeys(found)
+
+
+def publishing_problems(text: str) -> Iterator[str]:
+    """Say what in a piece of text must not reach a public issue.
+
+    Each message starts with a verb, to follow the name of where the text is.
+    """
+    for match in _EMAIL.finditer(text):
+        if match[1].lower() not in EMAIL_DOMAINS:
+            yield (
+                f"contains the address '{match[0]}': only example addresses may be "
+                f"published ({', '.join(EMAIL_DOMAINS)})"
+            )
+    for mention in _MENTION.findall(_EMAIL.sub(" ", text)):
+        yield f"contains '{mention}', which could notify someone on GitHub"
+    if "<!--" in text:
+        yield "contains a hidden comment"
 
 
 def build_references(registry: Registry) -> dict[str, str]:
