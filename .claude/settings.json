@@ -1,0 +1,8 @@
+{
+  "permissions": {
+    "deny": [
+      "Bash(*approve-plan*)",
+      "PowerShell(*approve-plan*)"
+    ]
+  }
+}

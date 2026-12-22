@@ -13,10 +13,12 @@ from registry import Registry
 
 LABEL = "request"
 CLARIFICATION_LABEL = "needs-clarification"
+WORK_LABEL = "request-work"
 # Description and color of each label. Without a color, gh would pick a new one every time.
 LABELS = {
     LABEL: ("A business request, described by its brief", "1d76db"),
     CLARIFICATION_LABEL: ("Too vague to assign tasks; a code owner should follow up", "d93f0b"),
+    WORK_LABEL: ("One piece of work from an approved plan", "0e8a16"),
 }
 # Everything after this line of an issue is the brief, unchanged.
 BRIEF_MARKER = "<!-- request-brief -->"

@@ -507,7 +507,7 @@ def test_documented_commands_are_accepted() -> None:
         if line.startswith("uv run") and "plans.py" in line
     ]
 
-    assert len(lines) == 5
+    assert len(lines) == 7
     for words in lines:
         plans.build_parser().parse_args(words[4:])
 

@@ -104,7 +104,7 @@ changes.
 A plan says what a request needs: what already exists and is reused, what must be built, and in which
 order. It is made before any work starts, so that a missing metric, model or source is found then and
 not halfway through a build. It becomes a comment on the request's issue, for a person to approve.
-Approving a plan and creating an issue for each piece of work are not automated yet.
+Once approved, each piece of work becomes a [sub-issue](#approval) of the request.
 
 `/platform:request-plan <issue>` makes the plan: it matches the request to what exists, and scripts do
 the rest. The [plan format](claude-plugins/platform/skills/request-plan/references/plan-format.md)
@@ -145,3 +145,36 @@ has a role on the repository. Two open requests cannot plan the same thing: the 
 other under `shared`.
 
 The [example requests](../README.md#requesting-work) test how well the planner judges.
+
+### Approval
+
+A code owner approves one version of a plan by commenting the line its comment shows, for example:
+
+```text
+/approve-plan 0123456789ab
+```
+
+The characters are the start of that version's fingerprint, so an approval cannot apply to another
+version. A [workflow](../.github/workflows/plan-approval.yml) then runs, without AI or secrets:
+
+```sh
+uv run python analytics-platform/scripts/plans.py create 12
+uv run python analytics-platform/scripts/plans.py create 12 --yes
+```
+
+The same command works by hand; without `--yes` it only shows what it would do. It counts an approval
+only if the comment is unedited, newer than the plan, and the brief is unchanged. Every domain with
+work needs one from its code owners, as `domains/registry.yml` on the default branch lists them. The
+person who posted the plan may approve it. Questions in the plan do not stop it: each sub-issue lists
+them, to settle before its pull request. A plan with nothing to build is approved and creates nothing;
+a blocked plan cannot be approved.
+
+Each piece of work becomes a sub-issue labeled `request-work`, blocked by the sub-issues of the work it
+waits for. Creation checks the plan against what exists first and refuses if it no longer fits. Run
+again, it creates only what is missing and repairs links. For a newer approved version, it updates or
+closes open sub-issues, never touches closed ones and leaves any with an open pull request for a
+person. Work under `shared` waits for the other request's sub-issue, which must exist first.
+
+Claude Code never approves: the planner skill forbids it, and `.claude/settings.json` denies commands
+that contain the approval command. See
+[limitations](docs/limitations.md#approvals-prove-an-account-not-a-person).

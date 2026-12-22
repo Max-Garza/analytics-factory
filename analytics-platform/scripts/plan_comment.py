@@ -8,7 +8,7 @@ another.
 import hashlib
 import io
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 from brief_format import normalize, validate_brief
 from plan_checks import Review
@@ -29,6 +29,9 @@ from ruamel.yaml.error import YAMLError
 LONGEST_COMMENT = 65_536
 # GitHub's words for someone who was given a role on the repository or its organization.
 TRUSTED = frozenset({"OWNER", "MEMBER", "COLLABORATOR"})
+# What a code owner comments to approve a plan, followed by the start of its fingerprint.
+APPROVE = "/approve-plan"
+SHORT_FINGERPRINT = 12
 _MARKER = "<!-- request-plan: "
 _MARKER_END = " -->"
 _DATA_START = "<details><summary>Plan data, read by scripts</summary>\n\n```yaml\n"
@@ -46,22 +49,33 @@ class Stamp:
 
 
 @dataclass(frozen=True)
+class Comment:
+    """A comment on an issue.
+
+    ``association`` is the author's relation to the repository, ``author`` their login without the
+    ``@``, ``created`` when it was posted and ``edited`` whether it was changed since.
+    """
+
+    association: str
+    body: str
+    url: str = ""
+    author: str = ""
+    created: str = ""
+    edited: bool = False
+
+
+@dataclass(frozen=True)
 class Posted:
-    """A plan read back from a comment, with the order and flags it was posted with."""
+    """A plan read back from a comment, with the order and flags it was posted with.
+
+    ``comment`` is the comment it was read from, once it is known.
+    """
 
     stamp: Stamp
     plan: Plan
     review: Review
     fingerprint: str
-
-
-@dataclass(frozen=True)
-class Comment:
-    """A comment on an issue. ``association`` is the author's relation to the repository."""
-
-    association: str
-    body: str
-    url: str = ""
+    comment: Comment | None = None
 
 
 @dataclass(frozen=True)
@@ -148,10 +162,17 @@ def build_comment(plan: Plan, review: Review, stamp: Stamp, owners: Sequence[str
         owners: Who should review it.
     """
     text = _render(plan, review, stamp)
+    fingerprint = _fingerprint(text)
     return (
         f"{' '.join(owners)}: please review plan {stamp.version}. Nothing is to be built until it "
-        f"is approved.\n\n{_MARKER}{_fingerprint(text)}{_MARKER_END}\n\n{text}"
+        f"is approved. To approve it, comment:\n\n```\n{approval(fingerprint)}\n```\n\n"
+        f"{_MARKER}{fingerprint}{_MARKER_END}\n\n{text}"
     )
+
+
+def approval(fingerprint: str) -> str:
+    """Return the comment that approves the plan with this fingerprint."""
+    return f"{APPROVE} {fingerprint[:SHORT_FINGERPRINT]}"
 
 
 def count_visible_words(plan: Plan, review: Review) -> int:
@@ -197,18 +218,29 @@ def current_plan(comments: Sequence[Comment]) -> tuple[Posted | None, int, list[
     Only people with a role on the repository can post one; anyone can comment.
 
     Returns:
-        The latest plan that reads back exactly, how many were posted, and a note for each one that
-        does not.
+        The latest plan that reads back exactly, with its comment, how many were posted, and a note
+        for each one that does not read back.
     """
-    current, notes = None, []
+    readable, count, notes = posted_plans(comments)
+    return (readable[-1] if readable else None), count, notes
+
+
+def posted_plans(comments: Sequence[Comment]) -> tuple[list[Posted], int, list[str]]:
+    """Read every plan among an issue's comments, oldest first.
+
+    Returns:
+        The plans that read back exactly, each with its comment, how many were posted, and a note
+        for each one that does not read back.
+    """
+    readable, notes = [], []
     posted = [item for item in comments if item.association in TRUSTED and is_plan(item.body)]
     for item in posted:
         read, reason = read_comment(item.body)
         if read:
-            current = read
+            readable.append(replace(read, comment=item))
         else:
             notes.append(f"{item.url or 'a plan'} is ignored: {reason}")
-    return current, len(posted), notes
+    return readable, len(posted), notes
 
 
 def overlap_problems(plan: Plan, others: Mapping[int, Plan]) -> list[str]:
