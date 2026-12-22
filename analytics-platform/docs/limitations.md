@@ -8,6 +8,8 @@ when it is solved.
 |---|---|---|
 | [Requests start in a local skill](#requests-start-in-a-local-skill) | Business users | Open |
 | [Planning does not start by itself](#planning-does-not-start-by-itself) | Analytics team | Open |
+| [Approvals prove an account, not a person](#approvals-prove-an-account-not-a-person) | Code owners | Open |
+| [Teams cannot approve plans](#teams-cannot-approve-plans) | Code owners | Open |
 
 ## Requests start in a local skill
 
@@ -36,3 +38,27 @@ later than they could be.
 appears on the issue for a person to approve. The planner then runs on text that others wrote, with
 nobody watching. It should have read-only access, and a separate step without AI should check and
 post its plan. It also needs its own credentials, a spending limit and an alert when a run fails.
+
+## Approvals prove an account, not a person
+
+**Here:** a plan is [approved](../README.md#approval) by a comment from a code owner's GitHub account.
+Claude Code signs in to GitHub as the maintainer, so it could post that comment. The planner skill
+forbids it and `.claude/settings.json` denies the obvious command, but a script cannot tell who typed
+the comment.
+
+**Why it matters:** an approval is the point where a person agrees to spend the team's time. If an
+agent can give it, nobody has agreed.
+
+**In a real build:** agents use their own accounts or tokens, which cannot approve, and approvals come
+from people signed in with the company's sign-in, ideally with a second factor for this step.
+
+## Teams cannot approve plans
+
+**Here:** the approval workflow uses its own token, which cannot read who is in a GitHub team. A code
+owner written as `@org/team` is never confirmed, so a domain owned only by teams cannot approve.
+
+**Why it matters:** companies usually assign ownership to teams, so that ownership survives people
+moving on.
+
+**In a real build:** a GitHub App or token with permission to read organization membership checks the
+team. It is a secret, so it lives in the repository's settings and is limited to that one job.

@@ -4,6 +4,7 @@ import shlex
 from pathlib import Path
 
 import manage
+import plans
 import protect_main
 import pytest
 import source_documents
@@ -126,3 +127,46 @@ def test_the_clearing_jobs_are_read_only_and_cannot_hide_a_failure(cleared_demo:
     assert protect_main.REQUIRED_CHECK not in cleared_demo["jobs"]
     assert "continue-on-error" not in str(cleared_demo)
     assert "secrets." not in str(cleared_demo)
+
+
+APPROVAL = load("plan-approval.yml")
+
+
+def test_approvals_run_on_new_comments_only() -> None:
+    """Editing a comment must not approve anything, and pull request comments are skipped."""
+    assert APPROVAL["on"] == {"issue_comment": {"types": ["created"]}}
+    condition = APPROVAL["jobs"]["create"]["if"]
+    assert "!github.event.issue.pull_request" in condition
+    assert "startsWith(github.event.comment.body, '/approve-plan')" in condition
+
+
+def test_approvals_ask_for_little_and_take_no_comment_text() -> None:
+    """Only the issue number reaches the script, through the environment."""
+    job = APPROVAL["jobs"]["create"]
+    assert APPROVAL["permissions"] == {"contents": "read"}
+    assert job["permissions"] == {"contents": "read", "issues": "write"}
+    assert "secrets." not in str(APPROVAL)
+    assert job["env"]["ISSUE"] == "${{ github.event.issue.number }}"
+    runs = " ".join(step.get("run", "") for step in job["steps"])
+    assert "${{" not in runs
+    assert "comment" not in runs
+    assert protect_main.REQUIRED_CHECK not in APPROVAL["jobs"]
+
+
+def test_approvals_for_one_request_do_not_overlap() -> None:
+    """Two runs at once could create the same sub-issue twice."""
+    assert APPROVAL["concurrency"] == {
+        "group": "plan-approval-${{ github.event.issue.number }}",
+        "cancel-in-progress": False,
+    }
+
+
+def test_the_approval_job_runs_a_command_the_script_accepts() -> None:
+    """The arguments must parse, and creation must be confirmed."""
+    steps = APPROVAL["jobs"]["create"]["steps"]
+    script = "analytics-platform/scripts/plans.py"
+    [words] = [shlex.split(s["run"]) for s in steps if script in s.get("run", "")]
+    args = plans.build_parser().parse_args(
+        ["1" if word == "$ISSUE" else word for word in words[words.index(script) + 1 :]]
+    )
+    assert (args.command, args.issue, args.yes) == ("create", 1, True)

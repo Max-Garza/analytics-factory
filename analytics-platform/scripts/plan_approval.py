@@ -1,0 +1,290 @@
+"""Decide whether a plan is approved, and what its sub-issues must look like.
+
+Pure functions only. An approval is a comment naming one version of a plan by the start of its
+fingerprint. A plan counts as approved once a code owner of every domain with work has approved
+it. Each work item becomes one sub-issue, found again later by a hidden marker, so that reruns and
+revised plans change only what differs.
+"""
+
+import hashlib
+import re
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass
+
+from brief_format import normalize
+from plan_checks import Review, overlaps
+from plan_comment import APPROVE, SHORT_FINGERPRINT, Comment, Posted, Request, brief_fingerprint
+from plan_format import Plan, WorkItem
+from registry import Registry
+
+_APPROVAL = re.compile(rf"{re.escape(APPROVE)} ([0-9a-f]{{{SHORT_FINGERPRINT}}})")
+_MARKER = re.compile(r"<!-- request-work: (\d+)/([a-z0-9-]+) ([0-9a-f]{64}) -->")
+# What creation does with one work item. The table in the design explains each.
+CREATE, LINK, UPDATE, CLOSE, REPORT, DONE = "create", "link", "update", "close", "report", "done"
+
+
+@dataclass(frozen=True)
+class Verdict:
+    """Whether a plan may be turned into sub-issues, and why not.
+
+    ``refusals`` stop creation. ``notes`` are approvals that did not count, with the reason.
+    """
+
+    refusals: tuple[str, ...] = ()
+    notes: tuple[str, ...] = ()
+
+
+@dataclass(frozen=True)
+class SubIssue:
+    """A sub-issue that exists, as GitHub describes it.
+
+    ``request`` and ``item`` come from its marker. ``blocked_by`` lists issue numbers.
+    """
+
+    number: int
+    request: int
+    item: str
+    fingerprint: str
+    open: bool
+    parent: int | None = None
+    blocked_by: tuple[int, ...] = ()
+    open_pull_request: bool = False
+
+
+@dataclass(frozen=True)
+class Step:
+    """What creation does for one work item, or for one sub-issue that is no longer planned.
+
+    ``blocked_by`` names the items it waits for, and ``also_blocked_by`` issue numbers of other
+    requests' work. ``issue`` is the existing sub-issue, if any.
+    """
+
+    action: str
+    item: str
+    title: str = ""
+    body: str = ""
+    blocked_by: tuple[str, ...] = ()
+    also_blocked_by: tuple[int, ...] = ()
+    issue: SubIssue | None = None
+    reason: str = ""
+
+
+def read_approval(body: str) -> str | None:
+    """Return the fingerprint start an approval comment names, or None if it is not one.
+
+    Only the first line counts, and it must hold nothing else, so a reason can follow below it.
+    """
+    first = normalize(body).strip().partition("\n")[0].strip()
+    match = _APPROVAL.fullmatch(first)
+    return match.group(1) if match else None
+
+
+def judge(
+    request: Request, posted: Posted, earlier: Sequence[Posted], registry: Registry, main: str
+) -> Verdict:
+    """Decide whether the current plan of a request is approved.
+
+    Args:
+        request: The request issue with its comments, oldest first.
+        posted: Its current plan, with the comment it was read from.
+        earlier: Its earlier plans, to recognize approvals of an older version.
+        registry: Parsed registries of the default branch, which name the code owners.
+        main: The brief's main domain, which approves a plan with nothing to build.
+    """
+    if posted.plan.blockers:
+        return Verdict(("the plan is blocked: plan the request again once the data has a source",))
+    if posted.stamp.brief != brief_fingerprint(request.body):
+        return Verdict(("the brief changed after the plan was posted: post a new plan for it",))
+    domains = list(dict.fromkeys(item.domain for item in posted.plan.work)) or [main]
+    owners = {slug: _people(registry.domains[slug].code_owners) for slug in domains}
+    refusals = [
+        f"'{slug}' has only team code owners, whose approval cannot be confirmed"
+        for slug, people in owners.items()
+        if not people
+    ]
+    older = {each.fingerprint[:SHORT_FINGERPRINT]: each.stamp.version for each in earlier}
+    start = request.comments.index(posted.comment) + 1 if posted.comment in request.comments else 0
+    approved, notes = set(), []
+    for comment in request.comments[start:]:
+        named = read_approval(comment.body)
+        if named is None:
+            continue
+        reason = _uncounted(comment, named, posted, older, owners)
+        if reason:
+            notes.append(f"{comment.url or 'an approval'} does not count: {reason}")
+        else:
+            author = comment.author.lower()
+            approved |= {slug for slug, people in owners.items() if author in people}
+    waiting = [slug for slug in domains if slug not in approved and owners[slug]]
+    refusals += [
+        f"'{slug}' still needs an approval from {', '.join(sorted(owners[slug]))}"
+        for slug in waiting
+    ]
+    return Verdict(tuple(refusals), tuple(notes))
+
+
+def _people(handles: Sequence[str]) -> set[str]:
+    """Return the logins of code owners who are people, in lower case. Teams contain a slash."""
+    return {handle.removeprefix("@").lower() for handle in handles if "/" not in handle}
+
+
+def _uncounted(
+    comment: Comment,
+    named: str,
+    posted: Posted,
+    older: Mapping[str, int],
+    owners: Mapping[str, set[str]],
+) -> str:
+    """Say why an approval does not count, or return nothing if it does."""
+    if comment.edited:
+        return "it was edited after it was posted"
+    if named != posted.fingerprint[:SHORT_FINGERPRINT]:
+        if named in older:
+            return f"it approves plan {older[named]}, and plan {posted.stamp.version} is current"
+        return f"it names no plan of this request; plan {posted.stamp.version} is current"
+    if not any(comment.author.lower() in people for people in owners.values()):
+        return f"@{comment.author} is not a code owner of {', '.join(owners)}"
+    return ""
+
+
+def render(item: WorkItem, posted: Posted, review: Review) -> tuple[str, str]:
+    """Write the title and body of an item's sub-issue.
+
+    The marker's fingerprint covers the title and what describes the work, not the version or
+    link, so a new version of the plan that leaves the item alone does not change it.
+    """
+    content = _content(item, posted.plan, review)
+    fingerprint = hashlib.sha256(normalize(f"{item.title}\n{content}").encode()).hexdigest()
+    link = posted.comment.url if posted.comment and posted.comment.url else "on the request"
+    head = f"Part of #{posted.stamp.issue}, plan {posted.stamp.version}: {link}"
+    marker = f"<!-- request-work: {posted.stamp.issue}/{item.id} {fingerprint} -->"
+    return item.title, f"{head}\n\n{content}\n\n{marker}\n"
+
+
+def _content(item: WorkItem, plan: Plan, review: Review) -> str:
+    flags = ", ".join(f"`{flag}`" for flag in review.flags.get(item.id, ()))
+    lines = [f"**{item.task}**, domain **{item.domain}**" + (f". Flags: {flags}" if flags else "")]
+    facts = [
+        ("Adds", item.adds),
+        ("Changes", item.changes),
+        ("Also affects", review.affects.get(item.id, ())),
+        ("Diagnoses", item.diagnoses),
+        ("People enter data in", item.records),
+        ("Reads", item.reads),
+        ("Reads as it is today", item.reads_current),
+    ]
+    lines += ["", *(f"- {label}: {_names(names)}" for label, names in facts if names)]
+    lines += [f"- {label}: {text}" for label, text in _model_facts(item) if text]
+    if item.definitions:
+        lines += ["", "**Definitions**", ""]
+        lines += [f"- **{each.term}:** {each.means}" for each in item.definitions]
+    if plan.questions:
+        lines += ["", "**Settle before the pull request**", ""]
+        lines += [f"- For the {each.to}: {each.ask}" for each in plan.questions]
+    return "\n".join(lines)
+
+
+def _model_facts(item: WorkItem) -> list[tuple[str, str]]:
+    return [
+        ("One row is", item.row.rstrip(".")),
+        ("Keys", ", ".join(item.keys)),
+        ("Joins", ", ".join(item.joins)),
+        ("Data described in", f"`{item.described_in}`" if item.described_in else ""),
+    ]
+
+
+def _names(names: Sequence[str]) -> str:
+    return ", ".join(f"`{name}`" for name in names)
+
+
+def read_marker(body: str) -> tuple[int, str, str] | None:
+    """Return the request, item and fingerprint a sub-issue's marker holds, or None."""
+    match = _MARKER.search(normalize(body))
+    return (int(match.group(1)), match.group(2), match.group(3)) if match else None
+
+
+def shared_issues(
+    plan: Plan, delivered: Mapping[str, int]
+) -> tuple[dict[str, tuple[int, ...]], list[str]]:
+    """Work out which items wait for other requests' sub-issues.
+
+    Args:
+        plan: The approved plan.
+        delivered: For each name under ``shared``, the sub-issue of the other request that adds it.
+
+    Returns:
+        The issue numbers each item waits for, and a refusal for each shared name without one.
+    """
+    missing = [
+        f"#{each.issue} must be approved and its sub-issues created first: it delivers {each.name}"
+        for each in plan.shared
+        if each.name not in delivered
+    ]
+    waits = {}
+    for item in plan.work:
+        names = (*item.reads, *item.reads_current)
+        found = {
+            number for name, number in delivered.items() if any(overlaps(name, n) for n in names)
+        }
+        waits[item.id] = tuple(sorted(found))
+    return waits, missing
+
+
+def steps(
+    posted: Posted,
+    review: Review,
+    existing: Sequence[SubIssue],
+    waits: Mapping[str, tuple[int, ...]],
+) -> list[Step]:
+    """Work out what to do for each item of an approved plan, and for sub-issues it dropped.
+
+    Args:
+        posted: The approved plan.
+        review: Its order, blockers and flags as posted.
+        existing: Sub-issues of this request found by their markers.
+        waits: Other requests' sub-issues each item waits for.
+
+    Returns:
+        One step per item in order, then one per open sub-issue no longer planned.
+    """
+    found = {each.item: each for each in existing if each.request == posted.stamp.issue}
+    result = []
+    for item in review.order:
+        title, body = render(item, posted, review)
+        fingerprint = read_marker(body)[2]
+        issue = found.pop(item.id, None)
+        blocked = review.blocked_by.get(item.id, ())
+        common = {"item": item.id, "title": title, "body": body, "issue": issue}
+        extra = {"blocked_by": blocked, "also_blocked_by": waits.get(item.id, ())}
+        if issue is None:
+            result.append(Step(CREATE, **common, **extra))
+        elif not issue.open:
+            result.append(Step(DONE, **common, reason="it is closed, so it is left as it is"))
+        elif issue.fingerprint == fingerprint:
+            result.append(Step(LINK, **common, **extra))
+        elif issue.open_pull_request:
+            reason = "it changed in this version, but a pull request for it is open"
+            result.append(Step(REPORT, **common, reason=reason))
+        else:
+            result.append(Step(UPDATE, **common, **extra))
+    for name, issue in found.items():
+        if not issue.open:
+            continue
+        if issue.open_pull_request:
+            reason = "this version drops it, but a pull request for it is open"
+            result.append(Step(REPORT, name, issue=issue, reason=reason))
+        else:
+            result.append(Step(CLOSE, name, issue=issue))
+    return result
+
+
+def link_changes(
+    issue: SubIssue, parent: int, wanted: Sequence[int]
+) -> tuple[bool, tuple[int, ...], tuple[int, ...]]:
+    """Say how an existing sub-issue's links differ from what the plan wants.
+
+    Returns:
+        Whether its parent must be set, and the blocking issues to add and to remove.
+    """
+    have, want = set(issue.blocked_by), set(wanted)
+    return issue.parent != parent, tuple(sorted(want - have)), tuple(sorted(have - want))

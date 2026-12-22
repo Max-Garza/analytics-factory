@@ -2,8 +2,8 @@
 
 Usage: ``uv run python analytics-platform/scripts/plans.py <command>``
 
-``publish`` only shows what it would post unless ``--yes`` is given. It and ``show <issue>`` need
-the ``gh`` CLI, signed in; everything else works offline.
+``publish`` and ``create`` only show what they would do unless ``--yes`` is given. They and
+``show <issue>`` need the ``gh`` CLI, signed in; everything else works offline.
 """
 
 import argparse
@@ -14,22 +14,25 @@ from collections.abc import Mapping, Sequence
 from pathlib import Path
 
 import catalog as catalogs
+import plan_approval
 import plan_comment
 from analytics_core import find_repo_root
 from brief_format import parse_brief
 from briefs import read_registry
 from catalog import Catalog
 from operations import RefusedError
-from plan_checks import Review, check_plan
-from plan_comment import Comment, Request, Stamp
+from plan_approval import CLOSE, CREATE, LINK, REPORT, UPDATE, Step, SubIssue
+from plan_checks import Review, check_plan, overlaps
+from plan_comment import Comment, Posted, Request, Stamp
 from plan_comparison import Checked, compare_plans
 from plan_format import VISIBLE_WORDS, Plan, parse_plan, to_data
 from protect_main import Gh, run_gh
 from registry import Registry
 from repository import Git, read_snapshot, run_git
-from request_issue import LABEL, list_gaps, read_brief
+from request_issue import LABEL, LABELS, WORK_LABEL, list_gaps, read_brief
 
 _REQUEST_FIELDS = "number,title,body,state,labels,comments"
+_LINK_FIELDS = "parent,blockedBy,closedByPullRequestsReferences"
 # What an expected result says when the request must not be planned at all.
 _REFUSED = "refused:"
 
@@ -51,6 +54,11 @@ def build_parser() -> argparse.ArgumentParser:
     publish.add_argument("issue", type=int, help="number of the request issue")
     publish.add_argument("file", type=Path, metavar="FILE")
     publish.add_argument("--yes", action="store_true", help="post it on GitHub")
+    create = commands.add_parser(
+        "create", help="turn an approved plan into sub-issues; shows them only, without --yes"
+    )
+    create.add_argument("issue", type=int, help="number of the request issue")
+    create.add_argument("--yes", action="store_true", help="create them on GitHub")
     compare = commands.add_parser("compare", help="compare plans with an expected one")
     compare.add_argument("expected", type=Path, metavar="EXPECTED")
     compare.add_argument("files", nargs="*", type=Path, metavar="FILE")
@@ -152,17 +160,29 @@ def read_request(data: Mapping) -> Request:
         data["state"],
         tuple(label["name"] for label in data["labels"]),
         tuple(
-            Comment(item["authorAssociation"], item["body"], item["url"])
+            Comment(
+                item["authorAssociation"],
+                item["body"],
+                item["url"],
+                (item.get("author") or {}).get("login", ""),
+                item.get("createdAt", ""),
+                bool(item.get("includesCreatedEdit")),
+            )
             for item in data["comments"]
         ),
     )
 
 
-def fetch(number: int, gh: Gh) -> tuple[Request, dict[int, Plan]]:
-    """Fetch a request, and the current plan of every other open one."""
-    request = read_request(
+def fetch_request(number: int, gh: Gh) -> Request:
+    """Fetch one request issue with its comments."""
+    return read_request(
         json.loads(gh(["issue", "view", str(number), "--json", _REQUEST_FIELDS], None))
     )
+
+
+def fetch(number: int, gh: Gh) -> tuple[Request, dict[int, Plan]]:
+    """Fetch a request, and the current plan of every other open one."""
+    request = fetch_request(number, gh)
     query = ["issue", "list", "--label", LABEL, "--state", "open", "--limit", "1000"]
     others = {}
     for data in json.loads(gh([*query, "--json", _REQUEST_FIELDS], None)):
@@ -267,6 +287,194 @@ def publish(
     print("The comment is public and mentions the people named in it.")
 
 
+def approved_plan(request: Request, registry: Registry) -> Posted:
+    """Return a request's current plan if it is approved.
+
+    Raises:
+        RefusedError: If the request cannot be planned, has no plan, or the plan is not approved.
+    """
+    if refusals := plan_comment.refusals(request, registry):
+        raise RefusedError([f"#{request.number}: {reason}" for reason in refusals])
+    readable, _, notes = plan_comment.posted_plans(request.comments)
+    for note in notes:
+        print(f"Note: {note}")
+    if not readable:
+        raise RefusedError([f"#{request.number} has no plan to approve"])
+    posted = readable[-1]
+    main = parse_brief(read_brief(request.body))[0].domains()[0]
+    verdict = plan_approval.judge(request, posted, readable[:-1], registry, main)
+    for note in verdict.notes:
+        print(f"Note: {note}")
+    if verdict.refusals:
+        reasons = [f"#{request.number}, plan {posted.stamp.version}: {r}" for r in verdict.refusals]
+        raise RefusedError(reasons)
+    return posted
+
+
+def work_issues(requests: set[int], gh: Gh) -> list[SubIssue]:
+    """Find the sub-issues of some requests, open or closed, by their markers.
+
+    Searching by label instead of the parent's sub-issues also finds one that a stopped run created
+    but never linked.
+    """
+    query = ["issue", "list", "--label", WORK_LABEL, "--state", "all", "--limit", "1000"]
+    found = []
+    for data in json.loads(gh([*query, "--json", "number,body,state"], None)):
+        marker = plan_approval.read_marker(data["body"])
+        if not marker or marker[0] not in requests:
+            continue
+        number = str(data["number"])
+        links = json.loads(gh(["issue", "view", number, "--json", _LINK_FIELDS], None))
+        pulls = [str(each["number"]) for each in links.get("closedByPullRequestsReferences") or ()]
+        open_pull = any(
+            json.loads(gh(["pr", "view", pull, "--json", "state"], None))["state"] == "OPEN"
+            for pull in pulls
+        )
+        parent = (links.get("parent") or {}).get("number")
+        blocked = tuple(each["number"] for each in (links.get("blockedBy") or {}).get("nodes", ()))
+        found.append(
+            SubIssue(data["number"], *marker, data["state"] == "OPEN", parent, blocked, open_pull)
+        )
+    return found
+
+
+def delivered_by_others(plan: Plan, registry: Registry, gh: Gh) -> dict[str, int]:
+    """Find, for each shared name, the sub-issue of the other request that delivers it."""
+    delivered = {}
+    for each in plan.shared:
+        try:
+            other = approved_plan(fetch_request(each.issue, gh), registry)
+        except RefusedError:
+            continue
+        items = [
+            item.id
+            for item in other.plan.work
+            if any(overlaps(each.name, name) for name in item.adds)
+        ]
+        issues = work_issues({each.issue}, gh)
+        numbers = [issue.number for issue in issues if issue.item in items and issue.open]
+        numbers += [issue.number for issue in issues if issue.item in items and not issue.open]
+        if numbers:
+            delivered[each.name] = numbers[0]
+    return delivered
+
+
+def describe_step(step: Step) -> str:
+    """Say in one line what creation does for an item."""
+    where = f"#{step.issue.number}" if step.issue else "a new sub-issue"
+    waits = [*step.blocked_by, *(f"#{n}" for n in step.also_blocked_by)]
+    after = f", blocked by {', '.join(waits)}" if waits else ""
+    text = {
+        CREATE: f"create {where}: {step.title}{after}",
+        LINK: f"keep {where}, and repair its links{after}",
+        UPDATE: f"update {where} to this version{after}",
+        CLOSE: f"close {where} as not planned: this version drops it",
+    }.get(step.action, f"leave {where}: {step.reason}")
+    return f"{step.item}: {text}"
+
+
+def create(number: int, root: Path, registry: Registry, apply: bool, gh: Gh, git: Git) -> None:
+    """Show the sub-issues an approved plan needs, or create and link them.
+
+    Args:
+        number: The request issue.
+        root: Repository root.
+        registry: Parsed registries, which name the code owners.
+        apply: Change GitHub; otherwise only print what would change.
+        gh: Runs one ``gh`` command.
+        git: Runs one git command.
+
+    Raises:
+        RefusedError: If the plan is not approved, no longer matches the catalog, or relies on
+            work of another request that has no sub-issue yet.
+    """
+    request = fetch_request(number, gh)
+    posted = approved_plan(request, registry)
+    version = posted.stamp.version
+    if not posted.plan.work:
+        print(f"Plan {version} is approved and has nothing to build: the request is met as it is.")
+        print("Nothing was created. Close the request once the requester agrees.")
+        return
+    review = check_plan(posted.plan, read_catalog(root, registry, git), registry)
+    if review.problems:
+        reasons = [f"plan {version} no longer fits what exists: {p}" for p in review.problems]
+        raise RefusedError([*reasons, "post a new version of the plan"])
+    if [item.id for item in review.order] != [item.id for item in posted.review.order]:
+        print(f"Note: the order would now differ; the approved order of plan {version} is used.")
+    waits, missing = plan_approval.shared_issues(
+        posted.plan, delivered_by_others(posted.plan, registry, gh)
+    )
+    if missing:
+        raise RefusedError(missing)
+    todo = plan_approval.steps(posted, posted.review, work_issues({number}, gh), waits)
+    print(f"Request #{number}, plan {version}:")
+    for step in todo:
+        print(f"  {describe_step(step)}")
+    changes = [step for step in todo if step.action in (CREATE, LINK, UPDATE, CLOSE)]
+    if not apply:
+        print("Preview only: nothing was changed. Run again with --yes to change GitHub.")
+        return
+    if waiting := checkout_problems(root, gh, git):
+        raise RefusedError(waiting)
+    if CREATE in {step.action for step in changes} and "--parent" not in gh(
+        ["issue", "create", "--help"], None
+    ):
+        raise RefusedError(["this gh is too old to create sub-issues: install 2.108.0 or later"])
+    carry_out(number, version, todo, gh)
+
+
+def carry_out(number: int, version: int, todo: Sequence[Step], gh: Gh) -> None:
+    """Make the changes the steps describe, in order, so blockers exist before what waits."""
+    description, color = LABELS[WORK_LABEL]
+    labelled = False
+    issues: dict[str, int] = {}
+    changed = 0
+    for step in todo:
+        wanted = [*(issues[name] for name in step.blocked_by), *step.also_blocked_by]
+        if step.action == CREATE:
+            if not labelled:
+                details = ["--description", description, "--color", color]
+                gh(["label", "create", WORK_LABEL, "--force", *details], None)
+                labelled = True
+            words = ["issue", "create", "--title", step.title, "--body-file", "-"]
+            words += ["--label", WORK_LABEL, "--parent", str(number)]
+            if wanted:
+                words += ["--blocked-by", ",".join(str(n) for n in wanted)]
+            url = gh(words, step.body).strip()
+            issues[step.item] = int(url.rstrip("/").rsplit("/", 1)[1])
+            print(f"Created {url}")
+            changed += 1
+            continue
+        if step.issue is None:
+            continue
+        issues[step.item] = step.issue.number
+        name = str(step.issue.number)
+        if step.action == CLOSE:
+            note = f"Plan {version} no longer has this work."
+            gh(["issue", "close", name, "--reason", "not planned", "--comment", note], None)
+            print(f"Closed #{name}")
+            changed += 1
+        if step.action == UPDATE:
+            gh(["issue", "edit", name, "--title", step.title, "--body-file", "-"], step.body)
+            gh(["issue", "comment", name, "--body", f"Updated for plan {version}."], None)
+            print(f"Updated #{name}")
+            changed += 1
+        if step.action in (LINK, UPDATE):
+            parent, add, remove = plan_approval.link_changes(step.issue, number, wanted)
+            words = ["issue", "edit", name]
+            words += ["--parent", str(number)] if parent else []
+            words += ["--add-blocked-by", ",".join(map(str, add))] if add else []
+            words += ["--remove-blocked-by", ",".join(map(str, remove))] if remove else []
+            if len(words) > 3:
+                gh(words, None)
+                print(f"Linked #{name}")
+                changed += 1
+        if step.action == REPORT:
+            print(f"For a person: #{name} {step.reason}")
+    if not changed:
+        print("Nothing to change: every sub-issue exists with its links.")
+
+
 def compare(
     expected: Sequence[Path], paths: Sequence[Path], catalog: Catalog, registry: Registry
 ) -> bool:
@@ -314,6 +522,9 @@ def run(args: argparse.Namespace, gh: Gh, git: Git) -> int:
     if args.command == "publish":
         publish(args.issue, args.file, root, registry, args.yes, gh, git)
         return 0
+    if args.command == "create":
+        create(args.issue, root, registry, args.yes, gh, git)
+        return 0
     if args.command == "show":
         if args.brief:
             text = read_text(args.brief)
@@ -348,7 +559,10 @@ def main(argv: Sequence[str] | None = None, gh: Gh = run_gh, git: Git = run_git)
     try:
         return run(args, checked_gh, git)
     except RefusedError as refused:
-        title = "Refused; nothing was posted:" if args.command == "publish" else "Refused:"
+        title = {
+            "publish": "Refused; nothing was posted:",
+            "create": "Refused; nothing was created:",
+        }.get(args.command, "Refused:")
         print(title, *refused.reasons, sep="\n  ", file=sys.stderr)
     except subprocess.CalledProcessError as error:
         print(f"{error.cmd[0]} failed: {(error.stderr or '').strip()}", file=sys.stderr)

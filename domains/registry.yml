@@ -1,5 +1,6 @@
 # Domains of the business. Add and remove entries with analytics-platform/scripts/manage.py.
 # Business owners are people to contact: role, name and email. Code owners are GitHub handles.
+# Plans are approved by code owners who are people: a team handle cannot be confirmed.
 platform_owners:
   - "@Max-Garza"
 domains:
