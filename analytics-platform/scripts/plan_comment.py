@@ -32,6 +32,8 @@ TRUSTED = frozenset({"OWNER", "MEMBER", "COLLABORATOR"})
 # What a code owner comments to approve a plan, followed by the start of its fingerprint.
 APPROVE = "/approve-plan"
 SHORT_FINGERPRINT = 12
+# What to ask ``gh`` for to read a request with ``read_request``.
+REQUEST_FIELDS = "number,title,body,state,labels,comments"
 _MARKER = "<!-- request-plan: "
 _MARKER_END = " -->"
 _DATA_START = "<details><summary>Plan data, read by scripts</summary>\n\n```yaml\n"
@@ -90,6 +92,28 @@ class Request:
     comments: tuple[Comment, ...] = ()
 
 
+def read_request(data: Mapping) -> Request:
+    """Turn what ``gh issue view --json`` with ``REQUEST_FIELDS`` says into a request."""
+    return Request(
+        data["number"],
+        data["title"],
+        data["body"],
+        data["state"],
+        tuple(label["name"] for label in data["labels"]),
+        tuple(
+            Comment(
+                item["authorAssociation"],
+                item["body"],
+                item["url"],
+                (item.get("author") or {}).get("login", ""),
+                item.get("createdAt", ""),
+                bool(item.get("includesCreatedEdit")),
+            )
+            for item in data["comments"]
+        ),
+    )
+
+
 def brief_fingerprint(body: str) -> str:
     """Return the identifier of the brief that an issue holds now."""
     return fingerprint_marker(read_brief(body)).split()[2]
@@ -106,11 +130,16 @@ def refusals(request: Request, registry: Registry) -> list[str]:
     text = read_brief(request.body)
     if not text.strip():
         return [*found, f"{where} holds no brief: create requests with briefs.py"]
-    return found + brief_refusals(text, registry, where, CLARIFICATION_LABEL in request.labels)
+    labeled = CLARIFICATION_LABEL in request.labels
+    return found + brief_refusals(text, registry, where, labeled, request.number)
 
 
 def brief_refusals(
-    text: str, registry: Registry, where: str = "the brief", labeled: bool = False
+    text: str,
+    registry: Registry,
+    where: str = "the brief",
+    labeled: bool = False,
+    issue: int | None = None,
 ) -> list[str]:
     """Say why a brief cannot be planned. Empty if it can.
 
@@ -119,14 +148,22 @@ def brief_refusals(
         registry: Parsed registries.
         where: What to call it in messages.
         labeled: Whether its issue is still marked as needing clarification.
+        issue: The issue that holds it, to name the commands that update it there.
     """
     brief, problems = validate_brief(text, registry)
     if problems:
         return [f"{where}: {problem}" for problem in problems]
     if needs_clarification(brief):
+        script = "uv run python analytics-platform/scripts/briefs.py"
+        steps = (
+            f"Fetch it with '{script} fetch {issue} <file>', write in what is settled, and put "
+            f"it back with '{script} update {issue} <file> --yes', which also removes the "
+            f"'{CLARIFICATION_LABEL}' label."
+            if issue is not None
+            else "Write in what is settled before planning it."
+        )
         return [
-            f"{where} is too vague to plan. Settle what is needed with the requester and update "
-            f"the brief. If it is an issue, then remove its '{CLARIFICATION_LABEL}' label. "
+            f"{where} is too vague to plan. Settle what is needed with the requester. {steps} "
             "Not known:",
             *(f"  {gap}" for gap in list_gaps(brief)),
         ]

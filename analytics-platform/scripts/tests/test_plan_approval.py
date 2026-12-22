@@ -1,9 +1,9 @@
 """Tests for approving plans and turning them into sub-issues, with substitutes for gh and git."""
 
-import json
 from collections.abc import Callable, Sequence
 from dataclasses import replace
 from pathlib import Path
+from typing import Any
 
 import plans
 import pytest
@@ -355,93 +355,6 @@ def test_links_are_compared_with_what_the_plan_wants() -> None:
     assert link_changes(replace(issue, parent=12), 12, [1, 9]) == (False, (), ())
 
 
-class FakeGitHub:
-    """Stands in for ``gh``: holds issues, their links and labels, and records changes."""
-
-    def __init__(self, *issues: dict, old: bool = False, fail_at: int = 0) -> None:
-        """Start with some issues; ``fail_at`` fails that issue creation once."""
-        self.issues = {issue["number"]: issue for issue in issues}
-        self.changes: list[list[str]] = []
-        self.old, self.fail_at, self.created = old, fail_at, 0
-        self.pulls: dict[int, str] = {}
-
-    def __call__(self, args: Sequence[str], body: str | None) -> str:
-        """Answer one command."""
-        words = list(args)
-        if words[:2] == ["issue", "create"] and "--help" in words:
-            return "--title string\n" + ("" if self.old else "--parent number\n")
-        if words[:2] == ["issue", "view"]:
-            return json.dumps(self._view(self.issues[int(words[2])]))
-        if words[:2] == ["issue", "list"]:
-            label = words[words.index("--label") + 1]
-            listed = [item for item in self.issues.values() if label in self._labels(item)]
-            return json.dumps(listed)
-        if words[:2] == ["pr", "view"]:
-            return json.dumps({"state": self.pulls[int(words[2])]})
-        if words[0] == "api":
-            return "head\n"
-        if words[:2] == ["label", "create"]:
-            return ""
-        self.changes.append(words)
-        if words[:2] == ["issue", "create"]:
-            return self._create(words, body)
-        number = int(words[2])
-        issue = self.issues[number]
-        if words[:2] == ["issue", "edit"]:
-            self._edit(issue, words, body)
-        elif words[:2] == ["issue", "close"]:
-            issue["state"] = "CLOSED"
-        return ""
-
-    @staticmethod
-    def _labels(item: dict) -> list[str]:
-        return [label["name"] for label in item.get("labels", ())]
-
-    @staticmethod
-    def _view(item: dict) -> dict:
-        blocked = {"nodes": [{"number": n} for n in item.get("blocked", ())]}
-        parent = {"number": item["parent"]} if item.get("parent") else None
-        pulls = [{"number": n} for n in item.get("pulls", ())]
-        return item | {
-            "blockedBy": blocked,
-            "parent": parent,
-            "closedByPullRequestsReferences": pulls,
-        }
-
-    def _create(self, words: list[str], body: str | None) -> str:
-        self.created += 1
-        if self.created == self.fail_at:
-            self.fail_at = 0
-            raise plans.subprocess.CalledProcessError(1, ["gh"], stderr="GitHub is down")
-        number = max(self.issues) + 1
-        blocked = (
-            words[words.index("--blocked-by") + 1].split(",") if "--blocked-by" in words else []
-        )
-        self.issues[number] = {
-            "number": number,
-            "title": words[words.index("--title") + 1],
-            "body": body,
-            "state": "OPEN",
-            "labels": [{"name": words[words.index("--label") + 1]}],
-            "comments": [],
-            "parent": int(words[words.index("--parent") + 1]),
-            "blocked": [int(n) for n in blocked],
-        }
-        return f"https://github.com/o/r/issues/{number}\n"
-
-    @staticmethod
-    def _edit(issue: dict, words: list[str], body: str | None) -> None:
-        if "--body-file" in words:
-            issue["body"] = body
-        if "--parent" in words:
-            issue["parent"] = int(words[words.index("--parent") + 1])
-        for flag, sign in (("--add-blocked-by", 1), ("--remove-blocked-by", -1)):
-            if flag in words:
-                numbers = {int(n) for n in words[words.index(flag) + 1].split(",")}
-                have = set(issue.get("blocked", ()))
-                issue["blocked"] = sorted(have | numbers if sign > 0 else have - numbers)
-
-
 def request_issue_data(*comments: dict, number: int = 12) -> dict:
     """Describe a request issue as GitHub does."""
     return {
@@ -479,19 +392,19 @@ def run(root: Path, files: dict[str, str]) -> Callable[..., int]:
 
 
 @pytest.fixture
-def approved(plan_comment_for: Callable[..., str]) -> FakeGitHub:
+def approved(plan_comment_for: Callable[..., str], fake_github: type) -> Any:
     """GitHub with request 12, whose plan of three items is approved."""
     body = plan_comment_for()
     named = approval(read_comment(body)[0].fingerprint)
-    return FakeGitHub(request_issue_data(said(body, number=1), said(named, number=2)))
+    return fake_github(request_issue_data(said(body, number=1), said(named, number=2)))
 
 
-def work_on(gh: FakeGitHub) -> dict[int, dict]:
+def work_on(gh: Any) -> dict[int, dict]:
     """The sub-issues that exist."""
-    return {n: item for n, item in gh.issues.items() if "request-work" in gh._labels(item)}
+    return {n: item for n, item in gh.issues.items() if "request-work" in gh.label_names(item)}
 
 
-def test_preview_changes_nothing(run, approved: FakeGitHub, capsys) -> None:
+def test_preview_changes_nothing(run, approved: Any, capsys) -> None:
     """It lists what it would do, in order."""
     assert run("12", gh=approved) == 0
 
@@ -502,7 +415,7 @@ def test_preview_changes_nothing(run, approved: FakeGitHub, capsys) -> None:
     assert approved.changes == []
 
 
-def test_an_approved_plan_becomes_linked_sub_issues(run, approved: FakeGitHub, capsys) -> None:
+def test_an_approved_plan_becomes_linked_sub_issues(run, approved: Any, capsys) -> None:
     """Each waits for the one before, and a rerun changes nothing."""
     assert run("12", "--yes", gh=approved) == 0
 
@@ -520,7 +433,7 @@ def test_an_approved_plan_becomes_linked_sub_issues(run, approved: FakeGitHub, c
     assert len(work_on(approved)) == 3
 
 
-def test_a_stopped_run_is_completed_without_duplicates(run, approved: FakeGitHub, capsys) -> None:
+def test_a_stopped_run_is_completed_without_duplicates(run, approved: Any, capsys) -> None:
     """The first issue was created but GitHub failed before the second."""
     approved.fail_at = 2
     assert run("12", "--yes", gh=approved) == 1
@@ -538,7 +451,7 @@ def test_a_stopped_run_is_completed_without_duplicates(run, approved: FakeGitHub
 
 
 def test_a_revised_plan_closes_dropped_work(
-    run, approved: FakeGitHub, plan_comment_for: Callable[..., str]
+    run, approved: Any, plan_comment_for: Callable[..., str]
 ) -> None:
     """Version 2 drops the third report; the others stay as they are."""
     assert run("12", "--yes", gh=approved) == 0
@@ -557,7 +470,7 @@ def test_a_revised_plan_closes_dropped_work(
 
 
 def test_work_under_way_is_left_for_a_person(
-    run, approved: FakeGitHub, plan_comment_for: Callable[..., str], capsys
+    run, approved: Any, plan_comment_for: Callable[..., str], capsys
 ) -> None:
     """A changed item with an open pull request is reported, not edited."""
     assert run("12", "--yes", gh=approved) == 0
@@ -578,12 +491,12 @@ def test_work_under_way_is_left_for_a_person(
 
 
 def test_an_unapproved_plan_creates_nothing(
-    run, plan_comment_for: Callable[..., str], capsys
+    run, plan_comment_for: Callable[..., str], fake_github: type, capsys
 ) -> None:
     """A stranger's approval is noted, not counted."""
     body = plan_comment_for()
     named = approval(read_comment(body)[0].fingerprint)
-    gh = FakeGitHub(request_issue_data(said(body, number=1), said(named, "stranger", number=2)))
+    gh = fake_github(request_issue_data(said(body, number=1), said(named, "stranger", number=2)))
 
     assert run("12", "--yes", gh=gh) == 1
 
@@ -595,7 +508,7 @@ def test_an_unapproved_plan_creates_nothing(
 
 
 def test_a_plan_the_catalog_has_overtaken_is_refused(
-    run, approved: FakeGitHub, files: dict[str, str], capsys
+    run, approved: Any, files: dict[str, str], capsys
 ) -> None:
     """The model it reads has gone since it was posted."""
     listed = [name for name in files if "fct_orders" not in name and not name.endswith("m.yml")]
@@ -608,11 +521,11 @@ def test_a_plan_the_catalog_has_overtaken_is_refused(
 
 
 def test_nothing_to_build_creates_nothing(
-    run, plan_comment_for: Callable[..., str], capsys
+    run, plan_comment_for: Callable[..., str], fake_github: type, capsys
 ) -> None:
     """The request is met as it is."""
     body = plan_comment_for(NOTHING)
-    gh = FakeGitHub(
+    gh = fake_github(
         request_issue_data(said(body, number=1), said(approval(read_comment(body)[0].fingerprint)))
     )
 
@@ -621,10 +534,12 @@ def test_nothing_to_build_creates_nothing(
     assert gh.changes == []
 
 
-def test_a_blocked_plan_is_refused(run, plan_comment_for: Callable[..., str], capsys) -> None:
+def test_a_blocked_plan_is_refused(
+    run, plan_comment_for: Callable[..., str], fake_github: type, capsys
+) -> None:
     """Approving it would approve nothing."""
     body = plan_comment_for(BLOCKED)
-    gh = FakeGitHub(
+    gh = fake_github(
         request_issue_data(said(body, number=1), said(approval(read_comment(body)[0].fingerprint)))
     )
 
@@ -640,7 +555,7 @@ def test_a_blocked_plan_is_refused(run, plan_comment_for: Callable[..., str], ca
     ],
 )
 def test_creation_needs_main_and_a_recent_gh(
-    changes: dict, expected: str, run, approved: FakeGitHub, capsys
+    changes: dict, expected: str, run, approved: Any, capsys
 ) -> None:
     """Nothing is created from a branch, or with a gh that cannot link sub-issues."""
     approved.old = changes.get("old", False)
@@ -651,7 +566,7 @@ def test_creation_needs_main_and_a_recent_gh(
 
 
 def test_shared_work_needs_the_other_request_first(
-    run, plan_comment_for: Callable[..., str], capsys
+    run, plan_comment_for: Callable[..., str], fake_github: type, capsys
 ) -> None:
     """Request 12 relies on what request 7 delivers, and 7 is not approved."""
     other = plan_comment_for()
@@ -659,7 +574,7 @@ def test_shared_work_needs_the_other_request_first(
         "work:reports/alpha/first]\n    reads: [model", "work:reports/alpha/own]\n    reads: [model"
     ).replace("reads: [work:reports/alpha/first]", "reads: [work:reports/alpha/own]")
     body = plan_comment_for(shared + "shared:\n  - {name: work:reports/alpha/first, issue: 7}\n")
-    gh = FakeGitHub(
+    gh = fake_github(
         request_issue_data(said(other, number=5), number=7),
         request_issue_data(said(body, number=1), said(approval(read_comment(body)[0].fingerprint))),
     )
@@ -690,13 +605,30 @@ def test_a_plan_posted_before_approvals_still_reads_back(
 
 
 def test_an_edited_approval_on_github_does_not_count(
-    run, plan_comment_for: Callable[..., str], capsys
+    run, plan_comment_for: Callable[..., str], fake_github: type, capsys
 ) -> None:
     """GitHub says whether a comment was edited; that is read, not guessed."""
     body = plan_comment_for()
     named = approval(read_comment(body)[0].fingerprint)
-    gh = FakeGitHub(request_issue_data(said(body, number=1), said(named, edited=True, number=2)))
+    gh = fake_github(request_issue_data(said(body, number=1), said(named, edited=True, number=2)))
 
     assert run("12", "--yes", gh=gh) == 1
     assert "https://c/2 does not count: it was edited" in capsys.readouterr().out
+    assert gh.changes == []
+
+
+def test_a_vague_request_is_not_created(
+    run, plan_comment_for: Callable[..., str], fake_github: type, capsys
+) -> None:
+    """Even approved, a request whose brief is too vague says how to clarify it first."""
+    vague = BODY.replace("## Business area\n- alpha", "## Business area\nUnknown: not sure")
+    body = plan_comment_for(body=vague)
+    named = approval(read_comment(body)[0].fingerprint)
+    data = request_issue_data(said(body, number=1), said(named, number=2)) | {"body": vague}
+    gh = fake_github(data)
+
+    assert run("12", "--yes", gh=gh) == 1
+
+    err = capsys.readouterr().err
+    assert "too vague to plan" in err and "briefs.py update 12 <file> --yes" in err
     assert gh.changes == []

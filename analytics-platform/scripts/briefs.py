@@ -1,9 +1,10 @@
-"""Validate request briefs and turn one into a GitHub issue.
+"""Validate request briefs, turn one into a GitHub issue, and update the brief of an issue.
 
 Usage: ``uv run python analytics-platform/scripts/briefs.py <command>``
 
-``issue`` only shows what it would publish unless ``--yes`` is given. Creating an issue needs the
-``gh`` CLI, signed in; everything else works offline.
+``issue`` and ``update`` only show what they would change unless ``--yes`` is given. ``fetch`` and
+``update`` read the issue, so they need the ``gh`` CLI, signed in, as creating an issue does.
+``validate`` and the preview of ``issue`` work offline.
 """
 
 import argparse
@@ -13,6 +14,7 @@ import sys
 from collections.abc import Sequence
 from pathlib import Path
 
+import plan_comment
 import request_issue
 from analytics_core import find_repo_root
 from brief_format import Brief, validate_brief
@@ -31,6 +33,15 @@ def build_parser() -> argparse.ArgumentParser:
     issue = commands.add_parser("issue", help="create an issue; shows it only, without --yes")
     issue.add_argument("file", type=Path, metavar="FILE")
     issue.add_argument("--yes", action="store_true", help="create it on GitHub")
+    fetch = commands.add_parser("fetch", help="write the brief an issue holds to a new file")
+    fetch.add_argument("number", type=int, metavar="ISSUE")
+    fetch.add_argument("file", type=Path, metavar="FILE")
+    update = commands.add_parser(
+        "update", help="replace the brief of an issue; shows the change only, without --yes"
+    )
+    update.add_argument("number", type=int, metavar="ISSUE")
+    update.add_argument("file", type=Path, metavar="FILE")
+    update.add_argument("--yes", action="store_true", help="change the issue on GitHub")
     return parser
 
 
@@ -109,6 +120,95 @@ def publish(path: Path, registry: Registry, apply: bool, gh: Gh = run_gh) -> Non
     print(f"Created {url}")
 
 
+def fetch(number: int, path: Path, gh: Gh = run_gh) -> None:
+    """Write the brief a request issue holds to a new file, so it can be edited.
+
+    Raises:
+        RefusedError: If the issue holds no brief, the file exists, or ``gh`` is missing.
+    """
+    body = json.loads(_gh(gh, ["issue", "view", str(number), "--json", "body"]))["body"]
+    text = request_issue.read_brief(body)
+    if not text.strip():
+        raise RefusedError([f"issue #{number} holds no brief"])
+    try:
+        with path.open("x", encoding="utf-8", newline="\n") as file:
+            file.write(text)
+    except FileExistsError as error:
+        raise RefusedError([f"{path} already exists: choose another file"]) from error
+    print(f"Wrote the brief of issue #{number} to {path}")
+
+
+def update(number: int, path: Path, registry: Registry, apply: bool, gh: Gh = run_gh) -> None:
+    """Show how an issue changes when its brief is replaced, or change it.
+
+    The issue is rebuilt as creating it from the new brief would build it, and the clarification
+    label follows the new brief. A plan already posted then answers the old brief, so it must be
+    planned again before it can be approved.
+
+    Args:
+        number: The request issue.
+        path: The new brief.
+        registry: Parsed registries.
+        apply: Change the issue; otherwise only print the change.
+        gh: Runs one ``gh`` command.
+
+    Raises:
+        RefusedError: If the brief is invalid, the issue cannot take it, or ``gh`` is missing.
+    """
+    brief, text, problems = check_file(path, registry)
+    if problems:
+        raise RefusedError([f"{path}: {problem}" for problem in problems])
+    fields = f"{plan_comment.REQUEST_FIELDS},url"
+    data = json.loads(_gh(gh, ["issue", "view", str(number), "--json", fields]))
+    request = plan_comment.read_request(data)
+    current = request_issue.CurrentIssue(number, request.state, request.labels, request.body)
+    query = ["issue", "list", "--label", request_issue.LABEL, "--state", "all", "--limit", "1000"]
+    listed = json.loads(_gh(gh, [*query, "--json", "number,url,body"]))
+    others = [
+        request_issue.ExistingIssue(item["url"], item["body"])
+        for item in listed
+        if item["number"] != number
+    ]
+    change = request_issue.plan_update(current, brief, text, registry, others)
+    if change.refusals:
+        raise RefusedError(list(change.refusals))
+    posted, _, _ = plan_comment.current_plan(request.comments)
+    stale = (
+        f"Plan {posted.stamp.version} on the issue answers the old brief: post a new version "
+        "before anyone approves it."
+        if posted
+        else ""
+    )
+    labels = [f"add {name}" for name in change.add] + [f"remove {name}" for name in change.remove]
+    if not apply:
+        print(f"Issue: #{number}\nTitle: {change.title}")
+        print(f"Labels: {', '.join(labels) if labels else 'unchanged'}\n\n{change.body}")
+        if stale:
+            print(stale)
+        print("Preview only: nothing was changed. Run again with --yes to update the issue.")
+        print("The issue is public: check that every name, address and figure is fictional.")
+        return
+    for name in change.add:
+        description, color = request_issue.LABELS[name]
+        _gh(
+            gh, ["label", "create", name, "--force", "--description", description, "--color", color]
+        )
+    words = ["issue", "edit", str(number), "--title", change.title, "--body-file", "-"]
+    words += [word for name in change.add for word in ("--add-label", name)]
+    words += [word for name in change.remove for word in ("--remove-label", name)]
+    _gh(gh, words, change.body)
+    print(f"Updated {data['url']}" + (f" ({', '.join(labels)})" if labels else ""))
+    if stale:
+        print(stale)
+
+
+def _gh(gh: Gh, words: Sequence[str], body: str | None = None) -> str:
+    try:
+        return gh(words, body)
+    except FileNotFoundError as error:
+        raise RefusedError(["this needs the gh CLI (https://cli.github.com), signed in"]) from error
+
+
 def _create(draft: request_issue.Draft, text: str, gh: Gh) -> str:
     query = ["issue", "list", "--label", request_issue.LABEL, "--state", "all"]
     listed = json.loads(gh([*query, "--limit", "1000", "--json", "url,body"], None))
@@ -132,10 +232,17 @@ def main(argv: Sequence[str] | None = None, gh: Gh = run_gh) -> int:
         registry = read_registry(args.root or find_repo_root(Path(__file__)))
         if args.command == "validate":
             return 0 if validate(args.files, registry) else 1
-        publish(args.file, registry, args.yes, gh)
+        if args.command == "fetch":
+            fetch(args.number, args.file, gh)
+        elif args.command == "update":
+            update(args.number, args.file, registry, args.yes, gh)
+        else:
+            publish(args.file, registry, args.yes, gh)
         return 0
     except RefusedError as refused:
-        print("Refused; no issue was created:", *refused.reasons, sep="\n  ", file=sys.stderr)
+        outcome = {"issue": "no issue was created", "fetch": "nothing was written"}
+        heading = f"Refused; {outcome.get(args.command, 'nothing was changed')}:"
+        print(heading, *refused.reasons, sep="\n  ", file=sys.stderr)
     except subprocess.CalledProcessError as error:
         print(f"{error.cmd[0]} failed: {(error.stderr or '').strip()}", file=sys.stderr)
     return 1

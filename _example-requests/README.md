@@ -95,3 +95,122 @@ trial's runs of the other eight and the third trial's nine. It rejected none. It
 such as questions the brief already answers or a source stated as fact. Afterwards the expected plans
 of the third trial's requests gained questions about the end of the data, the successors of retired
 teams and who may see the result. Questions are not compared, so no run was affected.
+
+## Walk the request journeys
+
+By hand, on this repository's own issues, after a change to how requests move from issue to
+sub-issues. The journey tests in `analytics-platform/scripts/tests/test_request_journeys.py` run the
+same paths against a simulated GitHub; this walk confirms them once on GitHub itself, with the
+[approval workflow](../.github/workflows/plan-approval.yml) taking part. It confirms that:
+
+- (a) a vague request that is clarified reaches sub-issues
+- (b) a vague request that is not clarified never does
+- (c) a plan that someone asks to change reaches sub-issues that match the change
+- (d) a plan whose questions are answered reaches sub-issues that reflect the answers
+
+You need a clean checkout of the latest default branch, `gh` signed in, and Claude Code with the
+platform plugin. **The issues are public.** Post every approval yourself, in GitHub web: Claude Code
+is not allowed to. With one maintainer, your account plays both the requester and the code owner.
+
+A refused approval makes the workflow run fail. That is expected: open the run and read why it
+refused. Copy the briefs under `data/requests/` with a `[test]` title, which also keeps them apart
+from the closed issues of earlier walks:
+
+```sh
+for name in leadership-worry current-pay-by-department time-to-fill-report; do
+  sed '1s/^# /# [test] /' "_example-requests/briefs/$name.md" > "data/requests/test-$name.md"
+done
+sed '1s/^# /# [test] /' _example-requests/clarified/leadership-worry.md > data/requests/test-leadership-worry-settled.md
+```
+
+### Issue 1: a vague request, (b) then (a)
+
+1. Create it:
+
+   ```sh
+   uv run python analytics-platform/scripts/briefs.py issue data/requests/test-leadership-worry.md --yes
+   ```
+
+   Look for: the labels `request` and `needs-clarification`, and a note that mentions the code owners
+   of `hr`. Call its number `N` below.
+2. Run `/platform:request-plan N`. Look for: it refuses, lists what is not known and names
+   `briefs.py fetch` and `update`. It writes no plan.
+3. In GitHub web, comment `/approve-plan 000000000000`. Look for: the workflow run fails, saying that
+   the request is too vague to plan, and no sub-issue appears.
+4. Remove the `needs-clarification` label in GitHub web, and comment the same line again. Look for:
+   the run fails for the same reason.
+5. Answer the open points in a comment, as the requester would. Then:
+
+   ```sh
+   uv run python analytics-platform/scripts/plans.py show N
+   ```
+
+   Look for: still refused. Comments are not read.
+6. Fetch the brief, and settle one point only, so it stays vague:
+
+   ```sh
+   uv run python analytics-platform/scripts/briefs.py fetch N data/requests/test-leadership-worry-fetched.md
+   ```
+
+   Look for: the file holds the same brief as `data/requests/test-leadership-worry.md`, without the
+   issue's note or gaps. In the file, replace the
+   `Unknown:` line under `## Time period` with `2026, month by month.`. Then:
+
+   ```sh
+   uv run python analytics-platform/scripts/briefs.py update N data/requests/test-leadership-worry-fetched.md
+   uv run python analytics-platform/scripts/briefs.py update N data/requests/test-leadership-worry-fetched.md --yes
+   ```
+
+   Look for: the preview adds `needs-clarification` again, as step 4 removed it, and the note no
+   longer lists the time period. Note whether the `hr` code owners got a notification for the
+   mention in the edited issue.
+7. Put the settled brief in place:
+
+   ```sh
+   uv run python analytics-platform/scripts/briefs.py update N data/requests/test-leadership-worry-settled.md --yes
+   ```
+
+   Look for: `needs-clarification` is removed, the note is gone, and only the expected figure is
+   listed as not known.
+8. Run `/platform:request-plan N` and post the plan when it asks. Post the approval line the plan
+   comment shows. Look for: the run succeeds, and the request has one sub-issue per piece of work,
+   each blocked by the work it waits for.
+
+### Issue 2: a change to the plan, (c)
+
+1. Create it from `data/requests/test-current-pay-by-department.md`, as in step 1 of issue 1. Call it
+   `N`. Run `/platform:request-plan N` and post version 1. Do not approve it yet.
+2. As the code owner, comment a change, such as: "Please also split the figures by job level."
+   Run `/platform:request-plan N` again, tell it that comment is why a new version is needed, and post
+   version 2. Look for: its comment says under what changed that the figures are also split by job
+   level.
+3. Post the approval line of version 1, copied from its comment. Look for: the run fails, saying that
+   it approves plan 1 and plan 2 is current. No sub-issue appears.
+4. Post the approval line of version 2. Look for: the sub-issues say plan 2, carry the split by job
+   level, and show the `pay` flag.
+
+### Issue 3: answered questions, (d)
+
+1. Create it from `data/requests/test-time-to-fill-report.md`. Call it `N`. Run
+   `/platform:request-plan N` and post version 1. Look for: it asks at least one question. If it asks
+   none, note that and stop here: this journey needs one.
+2. Approve version 1. Look for: every sub-issue lists the questions under "Settle before the pull
+   request".
+3. Close the last sub-issue as completed. Answer the questions in a comment, as the requester would.
+   Rerun the last workflow run from the Actions page. Look for: it says that nothing changed.
+4. Run `/platform:request-plan N`, give it the answers, and post version 2 without those questions.
+   Approve version 2. Look for: each open sub-issue has a comment "Updated for plan 2." and no longer
+   lists the questions, and the closed one is unchanged.
+
+### Clean up
+
+Close the three requests and their sub-issues as not planned. Each sub-issue starts with
+`Part of #N,`. For each request `N`:
+
+```sh
+gh issue list --label request-work --state open --limit 1000 --json number,body --jq '.[] | select(.body | startswith("Part of #N,")) | .number' | xargs -I{} gh issue close {} --reason "not planned"
+gh issue close N --reason "not planned"
+```
+
+Look for: `gh issue list --search "[test] in:title"` lists no open issue. Then add a line under
+Results: the date, and whether each journey ended as described.

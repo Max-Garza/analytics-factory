@@ -131,9 +131,15 @@ repository already has, and scripts check the result and work out the order. The
 the issue that says what is reused, what is missing and what to build first. If no source has the
 data, it asks instead. `_example-requests/` holds made-up requests that test this step.
 
-These are the first steps of a planned "analytics factory". Approving a plan, creating an issue for
-each piece of work, building it and handing back the result are not automated yet. Its
-[limitations](analytics-platform/docs/limitations.md) say what a real one would still have to solve.
+A code owner [approves the plan](analytics-platform/README.md#approval) with a comment, and a
+workflow turns each piece of work into a sub-issue of the request. People steer a request in its
+comments: they clarify a vague one, ask for a change or answer a question, and a new version of the
+brief or the plan takes it in. Tests follow each of these paths to the sub-issues, and
+`_example-requests/` says how to walk them on GitHub.
+
+These are the first steps of a planned "analytics factory". Building the work and handing back the
+result are not automated yet. Its [limitations](analytics-platform/docs/limitations.md) say what a
+real one would still have to solve.
 
 ## Domains and ownership
 

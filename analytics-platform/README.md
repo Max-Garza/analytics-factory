@@ -86,6 +86,24 @@ owners of its domains, when one of these is unknown:
 - what is needed
 - every question of one of its request types
 
+### Clarifying a request
+
+Such a request cannot be planned until its brief is settled. Settle the open points with the
+requester, in the issue's comments or elsewhere, then, for issue 12:
+
+```sh
+uv run python analytics-platform/scripts/briefs.py fetch 12 data/requests/<name>.md
+uv run python analytics-platform/scripts/briefs.py update 12 data/requests/<name>.md
+uv run python analytics-platform/scripts/briefs.py update 12 data/requests/<name>.md --yes
+```
+
+`fetch` writes the brief the issue holds to a new file. Write in what is settled, and run
+`validate` on it. `update` shows the issue as the new brief would make it, and changes it with
+`--yes`. The issue is rebuilt as if it had been created from the new brief, so do not edit the brief
+in GitHub by hand. `needs-clarification` is removed once the brief can be planned, and stays, with
+the gaps left, if it cannot. Answers left only in comments change nothing: the brief is what
+planning reads.
+
 ### Using the interview in Claude.ai
 
 The skill needs nothing from the repository to hold the interview. Package the committed version and
@@ -119,8 +137,7 @@ uv run python analytics-platform/scripts/plans.py publish 12 data/plans/<name>.y
 ```
 
 1. `show` prints the brief, its current plan and what other open requests plan to add. It refuses a
-   request labeled `needs-clarification`: settle the open points with the requester, update the brief in
-   the issue, then remove the label.
+   request labeled `needs-clarification` until its brief is [clarified](#clarifying-a-request).
 2. `catalog` lists the loaded tables, models, metrics and finished work in the task folders, with known
    data problems from the domains' documents. It reads the files as they are now, so nothing has to
    be kept up to date. `scripts/catalog.py` recognizes files by their form; add a reader there for
@@ -141,7 +158,9 @@ What `check` works out, so that nobody has to remember it:
   for the next version.
 
 Each version is a new comment. A plan can be read back only if its comment is unchanged and its author
-has a role on the repository. Two open requests cannot plan the same thing: the later one names the
+has a role on the repository. People ask for changes and answer questions in comments, but nothing
+reads them: the next version takes them in, written by whoever plans the request again. Its
+`changed` says what is new, and only that version can then be approved. Two open requests cannot plan the same thing: the later one names the
 other under `shared`.
 
 The [example requests](../README.md#requesting-work) test how well the planner judges.
@@ -178,3 +197,7 @@ person. Work under `shared` waits for the other request's sub-issue, which must 
 Claude Code never approves: the planner skill forbids it, and `.claude/settings.json` denies commands
 that contain the approval command. See
 [limitations](docs/limitations.md#approvals-prove-an-account-not-a-person).
+
+`scripts/tests/test_request_journeys.py` follows requests from issue to sub-issues, through
+clarification, changes and answers, against a simulated GitHub. The
+[example requests](../README.md#requesting-work) say how to walk the same paths on GitHub.
