@@ -23,7 +23,7 @@ from catalog import Catalog
 from operations import RefusedError
 from plan_approval import CLOSE, CREATE, LINK, REPORT, UPDATE, Step, SubIssue
 from plan_checks import Review, check_plan, overlaps
-from plan_comment import Comment, Posted, Request, Stamp
+from plan_comment import Posted, Request, Stamp
 from plan_comparison import Checked, compare_plans
 from plan_format import VISIBLE_WORDS, Plan, parse_plan, to_data
 from protect_main import Gh, run_gh
@@ -31,7 +31,6 @@ from registry import Registry
 from repository import Git, read_snapshot, run_git
 from request_issue import LABEL, LABELS, WORK_LABEL, list_gaps, read_brief
 
-_REQUEST_FIELDS = "number,title,body,state,labels,comments"
 _LINK_FIELDS = "parent,blockedBy,closedByPullRequestsReferences"
 # What an expected result says when the request must not be planned at all.
 _REFUSED = "refused:"
@@ -151,32 +150,10 @@ def check(paths: Sequence[Path], catalog: Catalog, registry: Registry) -> bool:
     return valid
 
 
-def read_request(data: Mapping) -> Request:
-    """Turn what GitHub says about an issue into a request."""
-    return Request(
-        data["number"],
-        data["title"],
-        data["body"],
-        data["state"],
-        tuple(label["name"] for label in data["labels"]),
-        tuple(
-            Comment(
-                item["authorAssociation"],
-                item["body"],
-                item["url"],
-                (item.get("author") or {}).get("login", ""),
-                item.get("createdAt", ""),
-                bool(item.get("includesCreatedEdit")),
-            )
-            for item in data["comments"]
-        ),
-    )
-
-
 def fetch_request(number: int, gh: Gh) -> Request:
     """Fetch one request issue with its comments."""
-    return read_request(
-        json.loads(gh(["issue", "view", str(number), "--json", _REQUEST_FIELDS], None))
+    return plan_comment.read_request(
+        json.loads(gh(["issue", "view", str(number), "--json", plan_comment.REQUEST_FIELDS], None))
     )
 
 
@@ -185,8 +162,8 @@ def fetch(number: int, gh: Gh) -> tuple[Request, dict[int, Plan]]:
     request = fetch_request(number, gh)
     query = ["issue", "list", "--label", LABEL, "--state", "open", "--limit", "1000"]
     others = {}
-    for data in json.loads(gh([*query, "--json", _REQUEST_FIELDS], None)):
-        other = read_request(data)
+    for data in json.loads(gh([*query, "--json", plan_comment.REQUEST_FIELDS], None)):
+        other = plan_comment.read_request(data)
         posted, _, _ = plan_comment.current_plan(other.comments)
         if posted and other.number != number:
             others[other.number] = posted.plan

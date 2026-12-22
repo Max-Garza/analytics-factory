@@ -112,6 +112,76 @@ def read_brief(body: str) -> str:
     return normalize(text) if found else ""
 
 
+@dataclass(frozen=True)
+class CurrentIssue:
+    """A request issue as it is on GitHub, before its brief is updated."""
+
+    number: int
+    state: str
+    labels: tuple[str, ...]
+    body: str
+
+
+@dataclass(frozen=True)
+class Update:
+    """What updating the brief of an issue changes, or why it cannot be updated."""
+
+    title: str = ""
+    body: str = ""
+    add: tuple[str, ...] = ()
+    remove: tuple[str, ...] = ()
+    refusals: tuple[str, ...] = ()
+
+
+def plan_update(
+    issue: CurrentIssue,
+    brief: Brief,
+    text: str,
+    registry: Registry,
+    others: Sequence[ExistingIssue],
+) -> Update:
+    """Work out how an issue changes when its brief is replaced by another.
+
+    The issue gets the title and body that creating it from the new brief would give, so an
+    updated issue cannot differ from a new one. Only the clarification label follows the brief;
+    any other label stays as people left it.
+
+    Args:
+        issue: The issue as it is.
+        brief: The new brief, already validated.
+        text: The text it was read from.
+        registry: Parsed registries, which say who the code owners are.
+        others: The other request issues, open or closed, to find the same brief elsewhere.
+
+    Returns:
+        The new title, body and label changes, or only the refusals.
+    """
+    where = f"issue #{issue.number}"
+    refusals = []
+    if issue.state != "OPEN":
+        refusals.append(f"{where} is closed: reopen it to update its brief")
+    if LABEL not in issue.labels:
+        refusals.append(f"{where} has no '{LABEL}' label, so it is not a request")
+    current = read_brief(issue.body)
+    if not current.strip():
+        refusals.append(f"{where} holds no brief to replace")
+    elif current == normalize(text):
+        refusals.append(f"{where} already holds this brief: there is nothing to update")
+    elif duplicate := find_duplicate(text, others):
+        refusals.append(f"another request already holds this brief: {duplicate.url}")
+    if refusals:
+        return Update(refusals=tuple(refusals))
+    draft = build_draft(brief, text, registry)
+    vague = CLARIFICATION_LABEL in draft.labels
+    labeled = CLARIFICATION_LABEL in issue.labels
+    return Update(
+        draft.title,
+        draft.body,
+        (CLARIFICATION_LABEL,) if vague and not labeled else (),
+        (CLARIFICATION_LABEL,) if labeled and not vague else (),
+    )
+
+
 def find_duplicate(text: str, issues: Sequence[ExistingIssue]) -> ExistingIssue | None:
     """Return the issue already made from this brief, or None."""
     marker = fingerprint_marker(text)

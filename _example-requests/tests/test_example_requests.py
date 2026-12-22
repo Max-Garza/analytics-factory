@@ -12,6 +12,8 @@ from request_issue import needs_clarification
 FOLDER = Path(__file__).parents[1]
 BRIEFS = {path.stem: path for path in sorted((FOLDER / "briefs").glob("*.md"))}
 EXPECTED = sorted((FOLDER / "expected").glob("*.yml"))
+# Briefs as they read once a vague request is settled, for walking the request journeys.
+CLARIFIED = sorted((FOLDER / "clarified").glob("*.md"))
 REFUSED = "refused: needs-clarification\n"
 
 
@@ -24,6 +26,16 @@ def test_every_brief_is_valid(name: str) -> None:
 
     assert problems == []
     assert needs_clarification(brief) == (expected == REFUSED)
+
+
+@pytest.mark.parametrize("path", CLARIFIED, ids=lambda path: path.stem)
+def test_every_clarified_brief_can_be_planned(path: Path) -> None:
+    """Each settles a sample that is too vague to plan."""
+    registry = read_registry(find_repo_root(Path(__file__)))
+    brief, problems = validate_brief(path.read_text(encoding="utf-8"), registry)
+
+    assert problems == [] and not needs_clarification(brief)
+    assert (FOLDER / "expected" / f"{path.stem}.yml").read_text(encoding="utf-8") == REFUSED
 
 
 @pytest.mark.parametrize("path", EXPECTED, ids=lambda path: path.stem)
