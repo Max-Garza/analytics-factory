@@ -212,5 +212,26 @@ gh issue list --label request-work --state open --limit 1000 --json number,body 
 gh issue close N --reason "not planned"
 ```
 
-Look for: `gh issue list --search "[test] in:title"` lists no open issue. Then add a line under
-Results: the date, and whether each journey ended as described.
+Look for: no open issue is labeled `request` or `request-work`, unless it is a real request:
+
+```sh
+gh issue list --label request --state open
+gh issue list --label request-work --state open
+```
+
+Searching titles for `[test]` is not enough: GitHub's search drops the brackets and finds other
+issues. Then add a row to the results below.
+
+### Results of the walks
+
+| Date | Issues | Result |
+|---|---|---|
+| 2026-12-22 | #10 to #18 | (a), (b), (c) and (d) ended as described |
+
+Found on 2026-12-22:
+
+- A refused approval answers only in the workflow run, on the Actions tab. The issue shows nothing,
+  so a code owner approving from GitHub web sees no reply.
+- Whether code owners are notified when `update` adds a mention to an issue is still unknown. With
+  one maintainer, the account that edits is the one mentioned, and GitHub does not notify anyone of
+  their own changes. It needs a walk with a second account as code owner.
