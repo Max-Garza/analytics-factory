@@ -12,6 +12,12 @@ quality gate. `scripts/source_documents.py` reports, shows and records changes t
 checks and posts [plans](#plans). `scripts/work.py` checks and carries out the [work](#work) on a
 sub-issue.
 
+The last three, with the Claude skills and the workflows in `.github/workflows/`, make up the
+analytics factory. [Its overview](docs/analytics-factory.md) follows a request through every step and
+says who acts at each; the sections below give the commands and rules of each step. `docs/` also
+holds the [engineering standards](docs/engineering-standards.md) and the
+[limitations](docs/limitations.md).
+
 <!-- tasks:begin -->
 `scripts/pipeline.py` runs, serves and verifies the pipeline, which spans several tasks.
 
@@ -168,7 +174,7 @@ reads them: the next version takes them in, written by whoever plans the request
 `changed` says what is new, and only that version can then be approved. Two open requests cannot plan the same thing: the later one names the
 other under `shared`.
 
-The [example requests](../README.md#requesting-work) test how well the planner judges.
+The [example requests](../README.md#the-analytics-factory) test how well the planner judges.
 
 ### Approval
 
@@ -223,7 +229,7 @@ that contain the approval command. See
 
 `scripts/tests/test_request_journeys.py` follows requests from issue to sub-issues, through
 clarification, changes, answers and closing, against a simulated GitHub. The
-[example requests](../README.md#requesting-work) say how to walk the same paths on GitHub.
+[example requests](../README.md#the-analytics-factory) say how to walk the same paths on GitHub.
 
 ## Work
 
