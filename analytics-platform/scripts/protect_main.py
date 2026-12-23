@@ -15,6 +15,9 @@ from collections.abc import Callable, Sequence
 RULESET_NAME = "protect-main"
 # Must match the job name in .github/workflows/check.yml.
 REQUIRED_CHECK = "check"
+# Must match the job name in .github/workflows/work-check.yml.
+WORK_CHECK = "work"
+REQUIRED_CHECKS = (REQUIRED_CHECK, WORK_CHECK)
 
 Gh = Callable[[Sequence[str], str | None], str]
 
@@ -22,8 +25,9 @@ Gh = Callable[[Sequence[str], str | None], str]
 def build_ruleset(approvals: int) -> dict:
     """Build the ruleset that protects ``main``.
 
-    Changes must arrive by pull request with the required check passing. Direct pushes,
-    forced pushes and deletion are rejected, with no bypass for administrators.
+    Changes must arrive by pull request with the required checks passing: the repository's own
+    check, and the work check that keeps request work in order. Direct pushes, forced pushes and
+    deletion are rejected, with no bypass for administrators.
 
     Args:
         approvals: Approving reviews a pull request needs. Use 0 for a single maintainer,
@@ -55,7 +59,7 @@ def build_ruleset(approvals: int) -> dict:
                 "type": "required_status_checks",
                 "parameters": {
                     "strict_required_status_checks_policy": True,
-                    "required_status_checks": [{"context": REQUIRED_CHECK}],
+                    "required_status_checks": [{"context": name} for name in REQUIRED_CHECKS],
                 },
             },
         ],

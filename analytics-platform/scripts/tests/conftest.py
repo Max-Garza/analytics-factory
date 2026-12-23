@@ -7,6 +7,7 @@ domain or task folder.
 import json
 import subprocess
 from collections.abc import Callable, Sequence
+from urllib.parse import parse_qs, urlsplit
 
 import pytest
 import templates
@@ -90,8 +91,9 @@ class FakeGitHub:
     know fails the test, so a script cannot rely on something it does not simulate.
 
     ``changes`` records every command that changes an issue, ``old`` stands for a ``gh`` without
-    sub-issues, ``fail_at`` fails that issue creation once and ``pulls`` holds pull request states.
-    A closed issue keeps why, as ``stateReason``.
+    sub-issues, and ``fail_at`` fails that issue creation once. ``pulls`` holds pull requests and
+    ``runs`` workflow runs, as ``gh`` and the REST API give them; ``add_pull``, ``merge`` and
+    ``add_run`` stand for people and GitHub Actions. A closed issue keeps why, as ``stateReason``.
     """
 
     def __init__(
@@ -102,7 +104,8 @@ class FakeGitHub:
         self.labels = {name for issue in issues for name in self.label_names(issue)}
         self.changes: list[list[str]] = []
         self.old, self.fail_at, self.created = old, fail_at, 0
-        self.pulls: dict[int, str] = {}
+        self.pulls: dict[int, dict] = {}
+        self.runs: list[dict] = []
         self.account = account
         self.clock = 0
 
@@ -116,9 +119,17 @@ class FakeGitHub:
         if words[:2] == ["issue", "list"]:
             return json.dumps(self._list(words))
         if words[:2] == ["pr", "view"]:
-            return json.dumps({"state": self.pulls[int(words[2])]})
+            if int(words[2]) not in self.pulls:
+                raise subprocess.CalledProcessError(1, ["gh"], stderr=f"no pull request {words[2]}")
+            return json.dumps(self.pulls[int(words[2])])
+        if words[:2] == ["pr", "list"]:
+            state = self._value(words, "--state") if "--state" in words else "open"
+            pulls = self.pulls.values()
+            return json.dumps([p for p in pulls if state == "all" or p["state"] == state.upper()])
         if words[:3] == ["api", "repos/{owner}/{repo}/commits/HEAD", "--jq"]:
             return "head\n"
+        if words[0] == "api" and len(words) == 2:
+            return json.dumps(self._api(words[1]))
         if words[:2] == ["label", "create"]:
             self.labels.add(words[2])
             return ""
@@ -157,6 +168,62 @@ class FakeGitHub:
         issue = self.issues[number]
         issue["labels"] = [each for each in issue["labels"] if each["name"] != label]
 
+    def add_pull(self, number: int, body: str, state: str = "OPEN", **fields: object) -> dict:
+        """Open a pull request as someone would, and return it."""
+        pull = {"number": number, "body": body, "state": state, "isDraft": False}
+        pull |= {"mergeCommit": None, "mergedAt": None, "headRefOid": f"head{number}"}
+        self.pulls[number] = pull | {"statusCheckRollup": []} | fields
+        return self.pulls[number]
+
+    def merge(self, number: int, sha: str) -> None:
+        """Merge a pull request into a commit, as GitHub does once its checks and review pass."""
+        self.clock += 1
+        merged = {"oid": sha}, f"2026-12-23T10:{self.clock // 60:02d}:{self.clock % 60:02d}Z"
+        self.pulls[number] |= {"state": "MERGED", "mergeCommit": merged[0], "mergedAt": merged[1]}
+
+    def add_run(self, sha: str, steps: dict[str, str], **fields: object) -> dict:
+        """Record a workflow run of the after-merge workflow for a push to main, unless changed."""
+        number = 500 + len(self.runs)
+        run = {"id": number, "path": ".github/workflows/work-merged.yml", "event": "push"}
+        run |= {"head_branch": "main", "head_sha": sha, "status": "completed"}
+        run |= {"html_url": f"https://github.com/o/r/actions/runs/{number}"}
+        run |= {"updated_at": f"2026-12-23T11:00:{len(self.runs):02d}Z"}
+        steps_ = [{"name": name, "conclusion": result} for name, result in steps.items()]
+        self.runs.append(
+            run
+            | {"jobs": [{"steps": [{"name": "find", "conclusion": "success"}]}, {"steps": steps_}]}
+            | fields
+        )
+        return self.runs[-1]
+
+    def _api(self, path: str) -> object:
+        """Answer the REST calls the work commands make."""
+        address = urlsplit(path)
+        parts = address.path.split("/")
+        if parts[:3] != ["repos", "{owner}", "{repo}"]:
+            raise AssertionError(f"the simulated GitHub does not know: gh api {path}")
+        if parts[3] == "commits" and parts[5:] == ["pulls"]:
+            return [
+                {"number": p["number"], "body": p["body"], "merge_commit_sha": parts[4]}
+                for p in self.pulls.values()
+                if (p["mergeCommit"] or {}).get("oid") == parts[4]
+            ]
+        if parts[3:6] == ["actions", "workflows", "work-merged.yml"] and parts[6:] == ["runs"]:
+            sha = parse_qs(address.query).get("head_sha", [""])[0]
+            runs = [run for run in self.runs if run["head_sha"] == sha]
+            return {"workflow_runs": [{k: v for k, v in r.items() if k != "jobs"} for r in runs]}
+        if parts[3:5] == ["actions", "runs"] and len(parts) == 6:
+            return {k: v for k, v in self._run(int(parts[5])).items() if k != "jobs"}
+        if parts[3:5] == ["actions", "runs"] and parts[6:] == ["jobs"]:
+            return {"jobs": self._run(int(parts[5]))["jobs"]}
+        raise AssertionError(f"the simulated GitHub does not know: gh api {path}")
+
+    def _run(self, number: int) -> dict:
+        found = [run for run in self.runs if run["id"] == number]
+        if not found:
+            raise subprocess.CalledProcessError(1, ["gh"], stderr=f"no run {number}")
+        return found[0]
+
     def sub_issues(self, parent: int) -> dict[int, dict]:
         """The sub-issues of a request, open or closed."""
         return {n: item for n, item in self.issues.items() if item.get("parent") == parent}
@@ -189,12 +256,10 @@ class FakeGitHub:
     def _view(item: dict) -> dict:
         blocked = {"nodes": [{"number": n} for n in item.get("blocked", ())]}
         parent = {"number": item["parent"]} if item.get("parent") else None
-        pulls = [{"number": n} for n in item.get("pulls", ())]
         return item | {
             "url": f"https://github.com/o/r/issues/{item['number']}",
             "blockedBy": blocked,
             "parent": parent,
-            "closedByPullRequestsReferences": pulls,
         }
 
     def _labels_from(self, words: list[str], flag: str) -> list[str]:

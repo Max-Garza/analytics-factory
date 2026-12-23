@@ -1,13 +1,16 @@
 """The workflows ask for little and run only commands the scripts accept."""
 
+import argparse
 import shlex
 from pathlib import Path
 
+import lifecycle
 import manage
 import plans
 import protect_main
 import pytest
 import source_documents
+import work
 from analytics_core import find_repo_root
 from ruamel.yaml import YAML
 
@@ -209,3 +212,139 @@ def test_the_closing_job_runs_a_command_the_script_accepts() -> None:
         ["1" if word == "$ISSUE" else word for word in words[words.index(script) + 1 :]]
     )
     assert (args.command, args.issue, args.yes, args.reply) == ("close", 1, True, True)
+
+
+WORK_CHECK = load("work-check.yml")
+WORK_MERGED = load("work-merged.yml")
+WORK_SCRIPT = "analytics-platform/scripts/work.py"
+
+
+def work_commands(job: dict, given: dict[str, str]) -> list[argparse.Namespace]:
+    """Parse each run of ``work.py`` in a job, with values for its variables."""
+    found = []
+    for step in job["steps"]:
+        words = shlex.split(step.get("run", ""))
+        if WORK_SCRIPT in words:
+            words = words[
+                words.index(WORK_SCRIPT) + 1 : words.index(">>") if ">>" in words else None
+            ]
+            found.append(work.build_parser().parse_args([given.get(w, w) for w in words]))
+    return found
+
+
+def test_the_work_check_runs_for_every_change_to_a_pull_request() -> None:
+    """Editing the body counts, so a question can be answered without a push."""
+    assert WORK_CHECK["on"] == {
+        "pull_request_target": {
+            "types": ["opened", "edited", "synchronize", "reopened", "ready_for_review"],
+            "branches": ["main"],
+        }
+    }
+    assert list(WORK_CHECK["jobs"]) == [protect_main.WORK_CHECK]
+
+
+def test_the_work_check_never_checks_out_the_pull_request() -> None:
+    """It runs the default branch's scripts only, and passes only the pull request's number."""
+    job = WORK_CHECK["jobs"][protect_main.WORK_CHECK]
+    [checkout] = [step for step in job["steps"] if "actions/checkout" in step.get("uses", "")]
+
+    assert checkout["with"] == {
+        "ref": "${{ github.event.repository.default_branch }}",
+        "persist-credentials": False,
+    }
+    text = str(WORK_CHECK)
+    assert "head" not in text and "github.event.pull_request.number" in text
+    assert "pull_request.head" not in text and "merge" not in text
+    assert job["env"] == {
+        "GH_TOKEN": "${{ github.token }}",
+        "PULL": "${{ github.event.pull_request.number }}",
+    }
+    assert "${{" not in " ".join(step.get("run", "") for step in job["steps"])
+    [args] = work_commands(job, {"$PULL": "7"})
+    assert (args.command, args.pull) == ("check", 7)
+
+
+def test_the_work_check_only_reads() -> None:
+    """It writes nothing and uses no secret."""
+    job = WORK_CHECK["jobs"][protect_main.WORK_CHECK]
+
+    assert WORK_CHECK["permissions"] == {"contents": "read"}
+    assert set(job["permissions"].values()) == {"read"}
+    assert "secrets." not in str(WORK_CHECK)
+
+
+def test_the_after_merge_run_follows_a_push_to_main() -> None:
+    """Only a merge can push there, which is what makes its runs evidence."""
+    assert WORK_MERGED["on"] == {"push": {"branches": ["main"]}}
+    assert lifecycle.WORKFLOW_FILE == ".github/workflows/work-merged.yml"
+    assert WORK_MERGED["permissions"] == {"contents": "read"}
+    assert "secrets." not in str(WORK_MERGED)
+    assert not {protect_main.REQUIRED_CHECK, protect_main.WORK_CHECK} & set(WORK_MERGED["jobs"])
+
+
+def test_the_after_merge_stages_start_like_the_main_check() -> None:
+    """The setup is repeated, so it must not drift."""
+    main_steps = load("check.yml")["jobs"][protect_main.REQUIRED_CHECK]["steps"]
+    job = WORK_MERGED["jobs"]["stages"]
+    setup = len(main_steps) - 1
+
+    assert job["steps"][:setup] == main_steps[:setup]
+
+
+def test_one_step_per_stage_then_the_result() -> None:
+    """Named after the stage, as lifecycle.py reads them; the result step runs after a failure."""
+    job = WORK_MERGED["jobs"]["stages"]
+    named = [step for step in job["steps"] if "name" in step]
+    given = {"$SHA": "a" * 40, "$RUN": "9", "$RUNNER_TEMP/work": "/t/work"}
+    given |= {
+        f"$RUNNER_TEMP/work/{stage}.log": f"/t/work/{stage}.log"
+        for stage in ("publish", "verify", "monitor")
+    }
+
+    assert [step["name"] for step in named] == [*lifecycle.AFTER_MERGE, "close"]
+    persistent_only = "needs.find.outputs.track == 'persistent'"
+    assert [step.get("if") for step in named] == [
+        persistent_only,
+        None,
+        persistent_only,
+        "always()",
+    ]
+    runs = work_commands(job, given)
+    assert [(args.command, getattr(args, "stage", "")) for args in runs] == [
+        ("run", "publish"),
+        ("run", "verify"),
+        ("run", "monitor"),
+        ("close", ""),
+    ]
+    assert all(str(args.log).endswith(f"{args.stage}.log") for args in runs[:3])
+    assert (runs[3].run_id, str(runs[3].logs)) == (9, str(Path("/t/work")))
+
+
+def test_the_after_merge_run_takes_only_numbers_and_commits() -> None:
+    """And shares its group with the other workflows that change a request."""
+    find, stages = WORK_MERGED["jobs"]["find"], WORK_MERGED["jobs"]["stages"]
+
+    assert find["env"] == {"GH_TOKEN": "${{ github.token }}", "SHA": "${{ github.sha }}"}
+    assert stages["env"] == find["env"] | {"RUN": "${{ github.run_id }}"}
+    for job in (find, stages):
+        assert "${{" not in " ".join(step.get("run", "") for step in job["steps"])
+    assert stages["needs"] == "find" and stages["if"] == "needs.find.outputs.issue != ''"
+    assert stages["concurrency"] == {
+        "group": "request-${{ needs.find.outputs.request }}",
+        "cancel-in-progress": False,
+    }
+    assert stages["permissions"]["issues"] == "write" and "contents" not in {
+        key for key, value in stages["permissions"].items() if value == "write"
+    }
+    [args] = work_commands(find, {"$SHA": "a" * 40})
+    assert args.command == "find"
+    assert set(find["outputs"]) == {"issue", "request", "track"}
+
+
+def test_each_required_check_has_one_job() -> None:
+    """A job with a required check's name elsewhere would satisfy the branch protection."""
+    owners = {protect_main.REQUIRED_CHECK: "check.yml", protect_main.WORK_CHECK: "work-check.yml"}
+    for path in FOLDER.glob("*.yml"):
+        jobs = load(path.name)["jobs"]
+        for name, file in owners.items():
+            assert (name in jobs) == (path.name == file), (path.name, name)

@@ -1,0 +1,89 @@
+name: work merged
+
+# After a merge to main, carries out the remaining stages of the sub-issue the merged pull request
+# serves, one step per stage, then reports the result and closes the sub-issue once every stage
+# passed. No AI and no secrets. Only a merge can push to main, so a run of this file for a push to
+# main is the evidence lifecycle.py accepts. Only commit ids and numbers reach the scripts.
+on:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  # Reads the merged pull request's Work for line. Without one, nothing else runs.
+  find:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      issues: read
+      pull-requests: read
+    env:
+      GH_TOKEN: ${{ github.token }}
+      SHA: ${{ github.sha }}
+    outputs:
+      issue: ${{ steps.find.outputs.issue }}
+      request: ${{ steps.find.outputs.request }}
+      track: ${{ steps.find.outputs.track }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v10.4.2
+      - run: uv sync --locked
+      - id: find
+        run: uv run python analytics-platform/scripts/work.py find "$SHA" >> "$GITHUB_OUTPUT"
+
+  stages:
+    needs: find
+    if: needs.find.outputs.issue != ''
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      issues: write
+      pull-requests: read
+      actions: read
+    # Shared with plan approval and request closing, so they never change the request at once.
+    concurrency:
+      group: request-${{ needs.find.outputs.request }}
+      cancel-in-progress: false
+    env:
+      GH_TOKEN: ${{ github.token }}
+      SHA: ${{ github.sha }}
+      RUN: ${{ github.run_id }}
+    steps:
+      # The same setup as check.yml; a test compares them.
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v10.4.2
+      # tasks:begin
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: semantic-modeling/package-lock.json
+      # tasks:end
+      - run: uv sync --locked
+      # tasks:begin
+      - run: npm ci --prefix semantic-modeling
+      # tasks:end
+      # One step per stage, named after it, as lifecycle.py reads them. The first that fails
+      # fails the run, and the ones after it are skipped.
+      - name: publish
+        if: needs.find.outputs.track == 'persistent'
+        run: >-
+          uv run python analytics-platform/scripts/work.py run publish "$SHA"
+          --log "$RUNNER_TEMP/work/publish.log"
+      - name: verify
+        run: >-
+          uv run python analytics-platform/scripts/work.py run verify "$SHA"
+          --log "$RUNNER_TEMP/work/verify.log"
+      - name: monitor
+        if: needs.find.outputs.track == 'persistent'
+        run: >-
+          uv run python analytics-platform/scripts/work.py run monitor "$SHA"
+          --log "$RUNNER_TEMP/work/monitor.log"
+      # Reports every step's result, so it runs after a failure too.
+      - name: close
+        if: always()
+        run: >-
+          uv run python analytics-platform/scripts/work.py close "$SHA" --run "$RUN"
+          --logs "$RUNNER_TEMP/work"

@@ -9,7 +9,8 @@ the root [README](../README.md#commands) lists its commands. `scripts/check.py` 
 quality gate. `scripts/source_documents.py` reports, shows and records changes to
 [source documents](../README.md#source-documents). `scripts/briefs.py` checks
 [request briefs](#requests) and turns them into issues. `scripts/plans.py` lists what exists and
-checks and posts [plans](#plans).
+checks and posts [plans](#plans). `scripts/work.py` checks and carries out the [work](#work) on a
+sub-issue.
 
 <!-- tasks:begin -->
 `scripts/pipeline.py` runs, serves and verifies the pipeline, which spans several tasks.
@@ -188,7 +189,7 @@ The same command works by hand; without `--yes` it only shows what it would do. 
 only if the comment is unedited, newer than the plan, and the brief is unchanged. Every domain with
 work needs one from its code owners, as `domains/registry.yml` on the default branch lists them. The
 person who posted the plan may approve it. Questions in the plan do not stop it: each sub-issue lists
-them, to settle before its pull request. A plan with nothing to build is approved and creates nothing;
+them, to answer in its pull request's spec section. A plan with nothing to build is approved and creates nothing;
 a blocked plan cannot be approved.
 
 With `--reply`, as the workflow runs it, it also comments on the request: which sub-issues it created,
@@ -222,3 +223,53 @@ that contain the approval command. See
 `scripts/tests/test_request_journeys.py` follows requests from issue to sub-issues, through
 clarification, changes, answers and closing, against a simulated GitHub. The
 [example requests](../README.md#requesting-work) say how to walk the same paths on GitHub.
+
+## Work
+
+Each sub-issue moves through the stages its task's `track` sets in `tasks/registry.yml`:
+
+| Track | Stages |
+|---|---|
+| `persistent` | spec, build, check, review, publish, verify, monitor |
+| `ad_hoc` | spec, build, check, review, verify |
+
+A script without AI works out every stage from evidence: the pull request that serves the sub-issue,
+its checks and merge, and the run after the merge. No label, field or comment decides a stage, and
+closing a sub-issue by hand does not make it done. The rules, and the evidence each stage needs, are
+in [`scripts/lifecycle.py`](scripts/lifecycle.py). To see where sub-issue 14 stands, without
+changing anything:
+
+```sh
+uv run python analytics-platform/scripts/work.py status 14
+```
+
+A pull request serves one sub-issue, with one line in its body, as the sub-issue and the
+[template](../.github/pull_request_template.md) show:
+
+```text
+Work for #14
+```
+
+It uses no closing keyword such as `Closes #14`, so that merging does not close the sub-issue before
+its work is verified. Its `Spec` section repeats each question the sub-issue lists, with the answer.
+A sub-issue has one open pull request at a time; a fix after a failure is a new one.
+
+The [work check](../.github/workflows/work-check.yml), a required check, runs the default branch's
+script, never the pull request's. It fails while an open question is missing or unanswered, while
+another open pull request serves the sub-issue, and while a sub-issue it is blocked by is not done.
+Done means its after-merge run passed every stage, not merely that it was merged. Editing the body
+runs the check again, so answering a question needs no push. A pull request without a `Work for` line
+is not request work, and passes. `scripts/protect_main.py` makes both `check` and `work` required.
+
+After each merge, [another workflow](../.github/workflows/work-merged.yml) runs the remaining stages
+of the sub-issue the merge serves, one step each: publish, verify and monitor for persistent work,
+verify alone for ad hoc work. It stops at the first failure. Its last step comments the result of
+each stage on the sub-issue. When every stage passed, it closes the sub-issue as completed, and when
+that was the request's last open sub-issue, it lists on the request what was delivered and asks for
+the request to be closed once the requester agrees. It never closes the request. Run again, it posts
+nothing new. A failure leaves the sub-issue open, blocked at that stage, and the work waiting for it
+stays blocked until a fix passes.
+
+The demo has no production environment, so publish builds and publishes on the runner with generated
+data, and no task defines a verify or monitor check yet: those stages pass and say so, in the result
+and on the request. See [limitations](docs/limitations.md#publishing-and-monitoring-are-simulated).

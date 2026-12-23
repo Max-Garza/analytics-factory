@@ -37,7 +37,10 @@ def test_ruleset_protects_main(approvals: int) -> None:
     assert ruleset["conditions"]["ref_name"]["include"] == ["refs/heads/main"]
     assert {"deletion", "non_fast_forward"} <= rules.keys()
     assert rules["pull_request"]["required_approving_review_count"] == approvals
-    assert rules["required_status_checks"]["required_status_checks"] == [{"context": "check"}]
+    assert rules["required_status_checks"]["required_status_checks"] == [
+        {"context": "check"},
+        {"context": "work"},
+    ]
 
 
 def test_creates_the_ruleset_when_absent() -> None:
