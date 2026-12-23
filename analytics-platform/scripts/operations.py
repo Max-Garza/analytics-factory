@@ -233,6 +233,7 @@ def plan_onboard_task(
     slug: str,
     *,
     description: str,
+    track: str,
     domain_folders: Sequence[str],
     exists: bool = False,
 ) -> Plan:
@@ -242,6 +243,7 @@ def plan_onboard_task(
         files: Repository snapshot.
         slug: New identifier, which is also the folder name.
         description: What belongs in the task.
+        track: ``persistent`` if its work keeps running after delivery, ``ad_hoc`` if not.
         domain_folders: Where domain folders go inside it. Empty for none.
         exists: Whether the folder or its documentation folder is already there.
 
@@ -257,7 +259,7 @@ def plan_onboard_task(
     if not description.strip():
         raise RefusedError(["a description is required"])
 
-    entry = {"domain_folders": list(domain_folders)}
+    entry = {"track": track, "domain_folders": list(domain_folders)}
 
     def add(data: dict) -> None:
         # An empty mapping is written as {}, and would keep that one-line style when filled.

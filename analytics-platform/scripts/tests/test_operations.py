@@ -189,28 +189,31 @@ def test_refused_domain_onboarding(
 def test_onboarded_task_is_complete(folders: list[str], synced: dict[str, str]) -> None:
     """A task with or without domain folders passes validation."""
     plan = operations.plan_onboard_task(
-        synced, "exports", description="Files sent out.", domain_folders=folders
+        synced, "exports", description="Files sent out.", track="ad_hoc", domain_folders=folders
     )
     result = apply(synced, plan)
 
     assert operations.validate(result) == []
+    assert operations.parse_registry(result)[0].tasks["exports"].track == "ad_hoc"
     assert ("exports/README.md" in result) and ("tasks/exports/README.md" in result)
     assert apply(result, operations.plan_delete_task(result, "exports")) == synced
 
 
 @pytest.mark.parametrize(
-    ("slug", "description", "folders", "exists", "expected"),
+    ("slug", "description", "track", "folders", "exists", "expected"),
     [
-        ("apps", "x", ["."], False, "already in tasks/registry.yml"),
-        ("domains", "x", ["."], False, "platform folder"),
-        ("exports", "x", ["."], True, "already exists"),
-        ("exports", " ", ["."], False, "description is required"),
-        ("exports", "x", ["../up"], False, "folder path inside the task"),
+        ("apps", "x", "ad_hoc", ["."], False, "already in tasks/registry.yml"),
+        ("domains", "x", "ad_hoc", ["."], False, "platform folder"),
+        ("exports", "x", "ad_hoc", ["."], True, "already exists"),
+        ("exports", " ", "ad_hoc", ["."], False, "description is required"),
+        ("exports", "x", "ad_hoc", ["../up"], False, "folder path inside the task"),
+        ("exports", "x", "scheduled", ["."], False, "'scheduled' is not persistent or ad_hoc"),
     ],
 )
 def test_refused_task_onboarding(
     slug: str,
     description: str,
+    track: str,
     folders: list[str],
     exists: bool,
     expected: str,
@@ -219,7 +222,12 @@ def test_refused_task_onboarding(
     """Taken names and unusable details are refused."""
     reason = refusal(
         lambda: operations.plan_onboard_task(
-            synced, slug, description=description, domain_folders=folders, exists=exists
+            synced,
+            slug,
+            description=description,
+            track=track,
+            domain_folders=folders,
+            exists=exists,
         )
     )
 
@@ -418,16 +426,19 @@ def test_tasks_can_be_added_after_clearing_them_all(shipped: dict[str, str]) -> 
     """The first new entry is laid out like any other, not on one line."""
     files = apply(shipped, operations.plan_clear_demo_and_tasks(shipped))
 
-    details = {"description": "New.", "domain_folders": ["."], "exists": False}
+    details = {"description": "New.", "track": "ad_hoc", "domain_folders": ["."], "exists": False}
     files = apply(files, operations.plan_onboard_task(files, "fresh", **details))
 
     assert operations.validate(files) == []
-    assert "tasks:\n  fresh:\n    domain_folders:\n      - .\n" in files["tasks/registry.yml"]
+    assert (
+        "tasks:\n  fresh:\n    track: ad_hoc\n    domain_folders:\n      - .\n"
+        in files["tasks/registry.yml"]
+    )
 
 
 def test_clearing_tasks_includes_ones_someone_added(shipped: dict[str, str]) -> None:
     """All means all; the preview lists them."""
-    details = {"description": "Own.", "domain_folders": ["."], "exists": False}
+    details = {"description": "Own.", "track": "ad_hoc", "domain_folders": ["."], "exists": False}
     files = apply(shipped, operations.plan_onboard_task(shipped, "own-task", **details))
 
     assert "own-task" in operations.plan_clear_demo_and_tasks(files).removes

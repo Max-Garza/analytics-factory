@@ -191,3 +191,38 @@ def test_files_beside_domain_folders_and_hidden_folders_are_allowed(
     files = make_files({"apps/screens/shared.py": "", ".github/x.yml": "", "apps/common/y.py": ""})
 
     assert problems_for(files) == []
+
+
+@pytest.mark.parametrize("track", ["persistent", "ad_hoc"])
+def test_each_track_is_read(track: str, make_files: Callable[..., dict]) -> None:
+    """Both tracks are valid and kept on the task."""
+    files = make_files()
+    files["tasks/registry.yml"] = files["tasks/registry.yml"].replace(
+        "  apps:\n    track: persistent", f"  apps:\n    track: {track}"
+    )
+
+    parsed, problems = registry.parse_registry(files)
+
+    assert problems == []
+    assert parsed.tasks["apps"].track == track
+
+
+@pytest.mark.parametrize(
+    ("new", "expected"),
+    [
+        ("", "tasks/registry.yml: apps: 'track' is required: persistent or ad_hoc"),
+        ("    track: scheduled\n", "apps: track 'scheduled' is not persistent or ad_hoc"),
+        ("    track:\n", "apps: track 'None' is not persistent or ad_hoc"),
+    ],
+)
+def test_missing_or_unknown_track(new: str, expected: str, make_files: Callable[..., dict]) -> None:
+    """The problem names the task and the two allowed values."""
+    files = make_files()
+    files["tasks/registry.yml"] = files["tasks/registry.yml"].replace(
+        "    track: persistent\n    domain_folders:\n      - screens",
+        f"{new}    domain_folders:\n      - screens",
+    )
+
+    _, problems = registry.parse_registry(files)
+
+    assert any(expected in problem for problem in problems)

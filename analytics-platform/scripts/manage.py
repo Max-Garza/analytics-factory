@@ -15,7 +15,7 @@ from pathlib import Path
 import operations
 import repository
 from analytics_core import find_repo_root
-from registry import BusinessOwner, is_slug, parse_registry
+from registry import TRACKS, BusinessOwner, is_slug, parse_registry
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -50,6 +50,12 @@ def build_parser() -> argparse.ArgumentParser:
     onboard = task_actions.add_parser("onboard", help="add a task")
     onboard.add_argument("slug")
     onboard.add_argument("--description", required=True, help="what belongs in the task")
+    onboard.add_argument(
+        "--track",
+        required=True,
+        choices=TRACKS,
+        help="persistent if its work keeps running after delivery, ad_hoc if delivered once",
+    )
     onboard.add_argument(
         "--domain-folders",
         nargs="*",
@@ -101,6 +107,7 @@ def plan_for(args: argparse.Namespace, root: Path, files: dict[str, str]) -> ope
             files,
             args.slug,
             description=args.description,
+            track=args.track,
             domain_folders=args.domain_folders,
             exists=exists,
         )

@@ -10,8 +10,10 @@ from registry import Domain, Registry, Task, parse_registry
 REGISTRY = Registry(
     domains={slug: Domain(slug, slug, slug, ("lead",), ("@x",)) for slug in ("alpha", "beta")},
     tasks={
-        "data-modeling": Task("data-modeling", ("models/marts", "seeds"), ("models/staging",)),
-        "semantic-modeling": Task("semantic-modeling", ("model/cubes",)),
+        "data-modeling": Task(
+            "data-modeling", ("models/marts", "seeds"), ("models/staging",), track="persistent"
+        ),
+        "semantic-modeling": Task("semantic-modeling", ("model/cubes",), track="persistent"),
     },
 )
 MART = "data-modeling/models/marts/alpha"

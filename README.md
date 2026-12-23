@@ -250,7 +250,7 @@ editing, deleting and syncing domains and tasks. To run the commands yourself, u
 | `codeowners` | Regenerates `.github/CODEOWNERS`; run it after changing an `ownership.yml` |
 | `domain onboard <slug> --name <name> --description <text> --business-owner <role> <name> <email> --code-owner <@handle>` | Adds a domain and its folders |
 | `domain delete <slug>` | Lists what would be removed; add `--yes` to remove it |
-| `task onboard <slug> --description <text>` | Adds a task; see `--domain-folders` in its `--help` |
+| `task onboard <slug> --description <text> --track <persistent\|ad_hoc>` | Adds a task; see `--domain-folders` in its `--help` |
 | `task delete <slug>` | Lists what would be removed; add `--yes` to remove it |
 | `demo clear` | Lists what [clearing the demo](#clearing-the-demo) would change; add `--yes` to apply |
 | `demo clear --tasks` | The same, and [every task goes too](#clearing-the-tasks-too) |
