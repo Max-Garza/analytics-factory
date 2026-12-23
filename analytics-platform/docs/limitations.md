@@ -14,7 +14,8 @@ when it is solved.
 | [Shared work from a closed request cannot be found](#shared-work-from-a-closed-request-cannot-be-found) | Analytics team | Open |
 | [Editing the newest plan brings back an older one](#editing-the-newest-plan-brings-back-an-older-one) | Code owners | Open |
 | [Reopening a request reopens nothing](#reopening-a-request-reopens-nothing) | Analytics team | Open |
-| [Lookups stop at 1,000 issues](#lookups-stop-at-1000-issues) | Analytics team | Open |
+| [Lookups stop at 1,000 issues and pull requests](#lookups-stop-at-1000-issues-and-pull-requests) | Analytics team | Open |
+| [Publishing and monitoring are simulated](#publishing-and-monitoring-are-simulated) | Analytics team | Open |
 
 ## Requests start in a local skill
 
@@ -54,8 +55,14 @@ the comment.
 **Why it matters:** an approval is the point where a person agrees to spend the team's time. If an
 agent can give it, nobody has agreed.
 
+The same holds for the [work lifecycle](../README.md#work): a run of the after-merge workflow for a
+push to `main` counts as evidence, because only a merged pull request can push there. A repository
+administrator can bypass the ruleset and push to `main`, and that push would produce a run that counts.
+The evidence proves a merge to `main`, not who made it.
+
 **In a real build:** agents use their own accounts or tokens, which cannot approve, and approvals come
-from people signed in with the company's sign-in, ideally with a second factor for this step.
+from people signed in with the company's sign-in, ideally with a second factor for this step. Nobody
+can bypass the ruleset on `main`, administrators included, and any bypass raises an alert.
 
 ## Teams cannot approve plans
 
@@ -117,12 +124,29 @@ reopened by hand, or planned again with new item identifiers.
 **In a real build:** reopening a request reopens the sub-issues that closing it closed, and creation
 tells a sub-issue closed as not planned apart from one that was done.
 
-## Lookups stop at 1,000 issues
+## Lookups stop at 1,000 issues and pull requests
 
-**Here:** the scripts list request and sub-issues with `gh issue list --limit 1000`. Past that, the
-duplicate check misses requests, and creation misses sub-issues and would create them again.
+**Here:** the scripts list request and sub-issues with `gh issue list --limit 1000`, and pull requests
+with `gh pr list --limit 1000`. Past that, the duplicate check misses requests, creation misses
+sub-issues and would create them again, and the [work lifecycle](../README.md#work) misses the pull
+requests that serve a sub-issue, so it reads an older stage.
 
-**Why it matters:** a busy team passes 1,000 sub-issues within a year or two.
+**Why it matters:** a busy team passes 1,000 sub-issues within a year or two, and more pull requests
+than that.
 
 **In a real build:** the scripts page through every result, or search for the one marker they need, or
 keep the link between requests and their work in a database instead of in issue bodies.
+
+## Publishing and monitoring are simulated
+
+**Here:** after a merge, the [work lifecycle](../README.md#work) publishes on the workflow's runner:
+it generates source data and runs the pipeline in a folder that is thrown away. Nothing is deployed,
+nothing is scheduled, and no task defines a verify or monitor check yet, so those stages pass and say
+that no check is defined.
+
+**Why it matters:** done means only that the merged code runs on generated data. Nobody learns when
+the work breaks later on real data.
+
+**In a real build:** publish deploys to a production target, with its own credentials, limited to
+that job. A scheduler runs persistent work, and each task defines the checks its verify and monitor
+stages run, monitor turning on alerts that reach the work's owners.
