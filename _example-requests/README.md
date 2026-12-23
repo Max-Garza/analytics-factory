@@ -190,7 +190,8 @@ sed '1s/^# /# [test] /' _example-requests/clarified/leadership-worry.md > data/r
    version 2. Look for: its comment says under what changed that the figures are also split by job
    level.
 3. Post the approval line of version 1, copied from its comment. Look for: a reply on the issue
-   saying that it approves plan 1 and plan 2 is current. The run fails, and no sub-issue appears.
+   that opens by saying the comment does not count, as it approves plan 1 and plan 2 is current. The
+   run fails, and no sub-issue appears.
 4. Post the approval line of version 2. Look for: the sub-issues say plan 2, carry the split by job
    level, and show the `pay` flag.
 
@@ -203,7 +204,7 @@ sed '1s/^# /# [test] /' _example-requests/clarified/leadership-worry.md > data/r
    request".
 3. Close the last sub-issue as completed. Answer the questions in a comment, as the requester would.
    Rerun the last workflow run from the Actions page. Look for: a reply headed "Plan approval:
-   nothing changed".
+   nothing changed" that says the comment counted and keeps each open sub-issue.
 4. Run `/platform:request-plan N`, give it the answers, and post version 2 without those questions.
    Approve version 2. Look for: each open sub-issue has a comment "Updated for plan 2." and no longer
    lists the questions, and the closed one is unchanged.
@@ -256,3 +257,6 @@ Found on 2026-12-23:
   "Nothing to change". It describes what would be done if a link were wrong, so it reads as if
   something was repaired.
 - The notification for a mention in an edited issue is still not checked, for the reason above.
+
+Since then, a reply nests the gaps under their reason and opens by saying whether the comment that
+started the run counted. It mentions repaired links only when there were some, and names them.

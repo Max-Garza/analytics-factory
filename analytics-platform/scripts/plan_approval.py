@@ -34,16 +34,13 @@ CHANGED, UNCHANGED, NOTHING_TO_BUILD, REFUSED, CLOSED = (
     "closed",
 )
 _HEADINGS = {
-    CHANGED: (
-        "**Plan approval: done.** The approval counted, and the sub-issues now follow the plan."
-    ),
+    CHANGED: "**Plan approval: done.** The sub-issues now follow the approved plan.",
     UNCHANGED: (
-        "**Plan approval: nothing changed.** The approval counted, and every sub-issue already "
-        "follows the plan."
+        "**Plan approval: nothing changed.** Every sub-issue already follows the approved plan."
     ),
     NOTHING_TO_BUILD: (
-        "**Plan approval: nothing to build.** The approval counted. The request is met as it is: "
-        "close it once the requester agrees."
+        "**Plan approval: nothing to build.** The plan is approved, and the request is met as it "
+        "is: close it once the requester agrees."
     ),
     REFUSED: "**Plan approval: refused.** Nothing was created or changed, for these reasons.",
     CLOSED: (
@@ -57,11 +54,16 @@ _HEADINGS = {
 class Verdict:
     """Whether a plan may be turned into sub-issues, and why not.
 
-    ``refusals`` stop creation. ``notes`` are approvals that did not count, with the reason.
+    ``refusals`` stop creation. ``notes`` are approvals that did not count, with the reason, as
+    lines to print. ``counted`` holds the URLs of the approvals that counted, and ``uncounted`` the
+    URL and reason of each that did not, so a run can say what became of the comment that started
+    it.
     """
 
     refusals: tuple[str, ...] = ()
     notes: tuple[str, ...] = ()
+    counted: tuple[str, ...] = ()
+    uncounted: tuple[tuple[str, str], ...] = ()
 
 
 @dataclass(frozen=True)
@@ -138,15 +140,16 @@ def judge(
     ]
     older = {each.fingerprint[:SHORT_FINGERPRINT]: each.stamp.version for each in earlier}
     start = request.comments.index(posted.comment) + 1 if posted.comment in request.comments else 0
-    approved, notes = set(), []
+    approved, counted, uncounted = set(), [], []
     for comment in request.comments[start:]:
         named = read_approval(comment.body)
         if named is None:
             continue
         reason = _uncounted(comment, named, posted, older, owners)
         if reason:
-            notes.append(f"{comment.url or 'an approval'} does not count: {reason}")
+            uncounted.append((comment.url, reason))
         else:
+            counted.append(comment.url)
             author = comment.author.lower()
             approved |= {slug for slug, people in owners.items() if author in people}
     waiting = [slug for slug in domains if slug not in approved and owners[slug]]
@@ -154,7 +157,8 @@ def judge(
         f"'{slug}' still needs an approval from {', '.join(sorted(owners[slug]))}"
         for slug in waiting
     ]
-    return Verdict(tuple(refusals), tuple(notes))
+    notes = tuple(f"{url or 'an approval'} does not count: {why}" for url, why in uncounted)
+    return Verdict(tuple(refusals), notes, tuple(counted), tuple(uncounted))
 
 
 def _people(handles: Sequence[str]) -> set[str]:
@@ -179,6 +183,47 @@ def _uncounted(
     if not any(comment.author.lower() in people for people in owners.values()):
         return f"@{comment.author} is not a code owner of {', '.join(owners)}"
     return ""
+
+
+def trigger_line(request: Request, posted: Posted, verdict: Verdict, trigger: int) -> str:
+    """Say what became of the comment that started a run, for the start of its reply.
+
+    The comment is found by its id, which GitHub puts at the end of its URL. Its text is never
+    quoted. When it did not count but another approval did, that is said too, so the reply does
+    not read as if this comment counted.
+
+    Args:
+        request: The request issue with its comments, oldest first.
+        posted: Its current plan.
+        verdict: What ``judge`` decided about the plan.
+        trigger: The id of the comment that started the run.
+
+    Returns:
+        One sentence, or nothing if the verdict did not get as far as reading approvals.
+    """
+    version = posted.stamp.version
+    found = [each for each in request.comments if each.url.endswith(f"#issuecomment-{trigger}")]
+    if not found:
+        return "The comment that started this run is no longer there, so it was not checked."
+    comment = found[0]
+    this = f"[The comment that started this run]({comment.url})"
+    if read_approval(comment.body) is None:
+        return (
+            f"{this} is not an approval: its first line must hold `{APPROVE}` and the "
+            f"{SHORT_FINGERPRINT} characters the plan comment shows, and nothing else."
+        )
+    if posted.comment in request.comments and request.comments.index(
+        comment
+    ) < request.comments.index(posted.comment):
+        return f"{this} does not count: it was posted before plan {version}."
+    if comment.url in verdict.counted:
+        return f"{this} counted."
+    reasons = [why for url, why in verdict.uncounted if url == comment.url]
+    if not reasons:
+        return ""
+    approved = verdict.counted and not verdict.refusals
+    others = f" Another comment approves plan {version}, so the run went on." if approved else ""
+    return f"{this} does not count: {reasons[0]}.{others}"
 
 
 def render(item: WorkItem, posted: Posted, review: Review) -> tuple[str, str]:
@@ -293,7 +338,7 @@ def steps(
         if issue is None:
             result.append(Step(CREATE, **common, **extra))
         elif not issue.open:
-            result.append(Step(DONE, **common, reason="it is closed, so it is left as it is"))
+            result.append(Step(DONE, **common, reason="it is closed"))
         elif issue.fingerprint == fingerprint:
             result.append(Step(LINK, **common, **extra))
         elif issue.open_pull_request:
@@ -371,19 +416,38 @@ def closing_steps(request: Request, existing: Sequence[SubIssue]) -> tuple[list[
     return [], result
 
 
-def reply(outcome: str, lines: Sequence[str]) -> str:
+def reply(outcome: str, lines: Sequence[str], lead: str = "") -> str:
     """Write the comment that tells the request what a run did, or why it refused.
 
     It mentions nobody: handles lose their ``@``. Its first line is a fixed heading, so it is never
-    read as an approval, and it holds no hidden comment, so it is never read as a plan.
+    read as an approval, and it holds no hidden comment, so it is never read as a plan. An indented
+    line is nested under the one before it, as the run printed it.
 
     Args:
         outcome: One of ``CHANGED``, ``UNCHANGED``, ``NOTHING_TO_BUILD``, ``REFUSED``, ``CLOSED``.
         lines: What the run reported, in order.
+        lead: A sentence to put before the list, such as what became of the triggering comment.
     """
-    items = [f"- {line.strip()}" for line in lines if line.strip()]
-    text = "\n".join([_HEADINGS[outcome], "", *items]).rstrip() + "\n"
+    items = [
+        f"{'  ' if line[:1].isspace() else ''}- {line.strip()}" for line in lines if line.strip()
+    ]
+    parts = [_HEADINGS[outcome], "", *([lead.strip(), ""] if lead.strip() else []), *items]
+    text = "\n".join(parts).rstrip() + "\n"
     return _MENTION.sub("", text).replace("<!--", "&lt;!--")
+
+
+def describe_links(parent: int | None, add: Sequence[int], remove: Sequence[int]) -> str:
+    """Say which links of a sub-issue were repaired, from what ``link_changes`` found.
+
+    Args:
+        parent: The request it was made a sub-issue of, or None if its parent was already right.
+        add: Issues it is now blocked by.
+        remove: Issues it is no longer blocked by.
+    """
+    parts = [f"made it a sub-issue of #{parent}"] if parent is not None else []
+    parts += [f"now blocked by {', '.join(f'#{n}' for n in add)}"] if add else []
+    parts += [f"no longer blocked by {', '.join(f'#{n}' for n in remove)}"] if remove else []
+    return "; ".join(parts)
 
 
 def link_changes(

@@ -141,12 +141,16 @@ def test_approvals_run_on_new_comments_only() -> None:
 
 
 def test_approvals_ask_for_little_and_take_no_comment_text() -> None:
-    """Only the issue number reaches the script, through the environment."""
+    """Only the issue number and the comment's id reach the script, through the environment."""
     job = APPROVAL["jobs"]["create"]
     assert APPROVAL["permissions"] == {"contents": "read"}
     assert job["permissions"] == {"contents": "read", "issues": "write"}
     assert "secrets." not in str(APPROVAL)
-    assert job["env"]["ISSUE"] == "${{ github.event.issue.number }}"
+    assert job["env"] == {
+        "GH_TOKEN": "${{ github.token }}",
+        "ISSUE": "${{ github.event.issue.number }}",
+        "TRIGGER": "${{ github.event.comment.id }}",
+    }
     runs = " ".join(step.get("run", "") for step in job["steps"])
     assert "${{" not in runs
     assert "comment" not in runs
@@ -167,10 +171,12 @@ def test_the_approval_job_runs_a_command_the_script_accepts() -> None:
     steps = APPROVAL["jobs"]["create"]["steps"]
     script = "analytics-platform/scripts/plans.py"
     [words] = [shlex.split(s["run"]) for s in steps if script in s.get("run", "")]
+    given = {"$ISSUE": "1", "$TRIGGER": "7975902934"}
     args = plans.build_parser().parse_args(
-        ["1" if word == "$ISSUE" else word for word in words[words.index(script) + 1 :]]
+        [given.get(word, word) for word in words[words.index(script) + 1 :]]
     )
     assert (args.command, args.issue, args.yes, args.reply) == ("create", 1, True, True)
+    assert args.trigger == 7975902934
 
 
 CLOSING = load("request-closed.yml")
