@@ -42,6 +42,8 @@ jobs:
       issues: write
       pull-requests: read
       actions: read
+      # The checks of open pull requests, for the status of the work this one blocks.
+      checks: read
     # Shared with plan approval and request closing, so they never change the request at once.
     concurrency:
       group: request-${{ needs.find.outputs.request }}

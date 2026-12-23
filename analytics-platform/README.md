@@ -280,6 +280,21 @@ the request to be closed once the requester agrees. It never closes the request.
 nothing new. A failure leaves the sub-issue open, blocked at that stage, and the work waiting for it
 stays blocked until a fix passes.
 
+Each open sub-issue also has one status comment: its track, each stage as passed, current, waiting or
+blocked, and what the current stage needs. The work check rewrites it each time it runs, and the
+after-merge run when it reports. When a sub-issue becomes done, the after-merge run also rewrites the
+status of each open sub-issue it blocks, saying whether anything else still blocks it, and whether
+an open pull request's work check must be run again with a push or an edit. A run edits the comment
+only when the evidence changed, and removes any copy that a cancelled or concurrent run left. Only a
+copy written by GitHub Actions or by someone with a role on the repository counts. The comment is
+display only: no stage is read from it, editing it changes nothing, and the next run puts it back.
+It is not rewritten when other checks or reviews finish, so `work.py status` gives the latest. For a
+sub-issue made before status comments, preview the comment with `status 14` and write it with:
+
+```sh
+uv run python analytics-platform/scripts/work.py status 14 --yes
+```
+
 The demo has no production environment, so publish builds and publishes on the runner with generated
 data, and no task defines a verify or monitor check yet: those stages pass and say so, in the result
 and on the request. See [limitations](docs/limitations.md#publishing-and-monitoring-are-simulated).

@@ -4,13 +4,15 @@ Pure functions only. A sub-issue moves through the stages its task's track sets.
 worked out from evidence alone: the pull request that names the sub-issue in a ``Work for`` line,
 its checks and merge, and the after-merge run on the default branch for that merge. No label, field
 or comment decides a stage, so nothing here reads them, and the comments written here are never read
-back except to avoid posting the same one twice. ``work.py`` gathers the facts with ``gh``.
+back except to avoid posting the same one twice or to keep one status comment. ``work.py`` gathers
+the facts with ``gh``.
 """
 
 import re
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 
+from plan_comment import TRUSTED
 from protect_main import REQUIRED_CHECKS, WORK_CHECK
 
 PERSISTENT, AD_HOC = "persistent", "ad_hoc"
@@ -33,6 +35,9 @@ DEFAULT_BRANCH = "main"
 QUESTIONS_HEADING = "**Settle before the pull request**"
 SPEC_HEADING = "Spec"
 SUCCESS = "SUCCESS"
+# The account GitHub Actions comments as, which writes the status comment from the workflows.
+ACTIONS_AUTHOR = "github-actions"
+STATUS_COMMAND = "uv run python analytics-platform/scripts/work.py status"
 
 _WORK_FOR = re.compile(r"^[ \t]*work for #(\d+)[ \t]*$", re.IGNORECASE | re.MULTILINE)
 _CLOSING = re.compile(
@@ -140,6 +145,33 @@ class Progress:
     def finished(self) -> str:
         """When the after-merge run that made it done finished, or nothing."""
         return self.run.finished if self.done and self.run else ""
+
+
+@dataclass(frozen=True)
+class IssueComment:
+    """A comment on a sub-issue: its REST id, text, author's login and role on the repository."""
+
+    id: int
+    body: str
+    author: str = ""
+    association: str = ""
+
+
+@dataclass(frozen=True)
+class StatusEdits:
+    """What to change so that a sub-issue has exactly one status comment with the wanted text.
+
+    ``create`` adds one, ``edit`` is the comment to rewrite, and ``delete`` the extra ones.
+    """
+
+    create: bool = False
+    edit: int | None = None
+    delete: tuple[int, ...] = ()
+
+    @property
+    def nothing(self) -> bool:
+        """Whether the status comment is already right."""
+        return not (self.create or self.edit is not None or self.delete)
 
 
 @dataclass(frozen=True)
@@ -631,3 +663,92 @@ def stale_check(pull: Pull, blockers: Sequence[Progress]) -> str:
             "its body to run it again."
         )
     return ""
+
+
+def status_marker(issue: int) -> str:
+    """Return the hidden line a sub-issue's status comment ends with, so it can be found again."""
+    return f"<!-- work-status: {issue} -->"
+
+
+def status_notes(progress: Progress, blockers: Sequence[Progress], pull: Pull | None) -> list[str]:
+    """Say what a status adds once its blockers are done: that it can go ahead, and any stale check.
+
+    Args:
+        progress: Where the sub-issue stands.
+        blockers: Where each sub-issue it is blocked by stands.
+        pull: The open pull request the stages were read from, with its checks, or None.
+    """
+    if progress.done or not blockers or progress.waiting_for:
+        return []
+    notes = ["Every sub-issue this one waited for is done, so it can go ahead."]
+    if pull and (stale := stale_check(pull, blockers)):
+        notes.append(stale)
+    return notes
+
+
+def status_comment(progress: Progress, notes: Sequence[str] = ()) -> str:
+    """Write a sub-issue's status comment from its progress.
+
+    It holds nothing but the evidence, and no time, so the same evidence always gives the same text
+    and a rerun edits nothing. It mentions nobody and ends with ``status_marker``.
+
+    Args:
+        progress: Where the sub-issue stands, as ``progress`` works it out.
+        notes: Lines to add after what is next, such as from ``status_notes``.
+    """
+    if progress.done:
+        heading = "**Work status: done.** Every stage passed."
+    else:
+        shown = dict(progress.stages)[progress.current]
+        heading = f"**Work status: at {progress.current}, {shown}.**"
+    track = f"{progress.track.replace('_', ' ').capitalize()} track"
+    track += f", pull request #{progress.pull}." if progress.pull else ", no pull request yet."
+    lines = [heading, "", track, ""]
+    lines += [f"- {stage}: {shown}" for stage, shown in progress.stages]
+    after = []
+    if not progress.done and progress.needs:
+        after.append(f"Next, {progress.current} needs: {progress.needs}")
+    after += [f"Waiting for {each}" for each in progress.waiting_for]
+    after += list(notes)
+    if after:
+        lines += ["", *after]
+    lines += [
+        "",
+        "_The work check and the after-merge run rewrite this comment from the evidence. No stage "
+        "is read from it, so editing it changes nothing. It is not rewritten when other checks or "
+        f"reviews finish: for the latest, run `{STATUS_COMMAND} {progress.number}`._",
+    ]
+    return f"{_safe(chr(10).join(lines))}\n\n{status_marker(progress.number)}\n"
+
+
+def _same(left: str, right: str) -> bool:
+    return left.replace("\r\n", "\n").strip() == right.replace("\r\n", "\n").strip()
+
+
+def status_edits(issue: int, comments: Sequence[IssueComment], text: str) -> StatusEdits:
+    """Decide how to leave a sub-issue with exactly one status comment that says ``text``.
+
+    A comment counts only if it holds the sub-issue's marker and was written by GitHub Actions or by
+    someone with a role on the repository; anyone else's is never touched. The oldest counted
+    comment is kept and rewritten only if it differs, and the others, which a cancelled or
+    concurrent run can leave, are deleted.
+
+    Args:
+        issue: The sub-issue.
+        comments: Its comments, in any order.
+        text: The status comment it should have.
+    """
+    marker = status_marker(issue)
+    counted = sorted(
+        (
+            each
+            for each in comments
+            if marker in each.body
+            and (each.author == ACTIONS_AUTHOR or each.association in TRUSTED)
+        ),
+        key=lambda each: each.id,
+    )
+    if not counted:
+        return StatusEdits(create=True)
+    kept, extra = counted[0], tuple(each.id for each in counted[1:])
+    return StatusEdits(edit=None if _same(kept.body, text) else kept.id, delete=extra)
