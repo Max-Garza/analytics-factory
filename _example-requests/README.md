@@ -231,6 +231,7 @@ issues. Then add a row to the results below.
 | Date | Issues | Result |
 |---|---|---|
 | 2026-12-22 | #10 to #18 | (a), (b), (c) and (d) ended as described |
+| 2026-12-23 | #21 to #29 | (a), (b), (c), (d) and the cleanup ended as described |
 
 Found on 2026-12-22:
 
@@ -240,3 +241,18 @@ Found on 2026-12-22:
 - Whether code owners are notified when `update` adds a mention to an issue is still unknown. With
   one maintainer, the account that edits is the one mentioned, and GitHub does not notify anyone of
   their own changes. It needs a walk with a second account as code owner.
+
+Found on 2026-12-23:
+
+- A second walk in the same copy is refused at step 7 of issue 1: the settled brief is the same as
+  the first walk's, and another request already holds it. Changing the title of each `test-*.md`
+  brief, for example to `# [test 2026-12-23] ...`, gets past it.
+- A refused approval lists every gap of the brief as its own bullet, each starting with the issue
+  number, so the reasons are hard to read.
+- When the comment that started a run approves no plan of the request, but an earlier approval of
+  the current plan counts, the reply still says "The approval counted". It should first say that this
+  comment did not count.
+- A "nothing changed" reply says "keep #27, and repair its links" for each open sub-issue, then
+  "Nothing to change". It describes what would be done if a link were wrong, so it reads as if
+  something was repaired.
+- The notification for a mention in an edited issue is still not checked, for the reason above.
