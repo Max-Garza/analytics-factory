@@ -17,6 +17,7 @@ task, say so before adding another. Then ask for:
 |---|---|
 | Identifier | Lowercase words joined by hyphens; it becomes the folder name |
 | What belongs there | The deliverables, and what goes elsewhere instead |
+| Does the work keep running after it is delivered? | Yes, like a pipeline or a dashboard: track `persistent`. No, delivered once like an analysis or a pull: track `ad_hoc` |
 | Organized by domain? | If so, where the domain folders go: the task's top level, or sub-types such as one folder per kind of deliverable |
 | Tools and architecture | What the work is built with and how it runs |
 | Development and approval | Only what differs from the repository-wide workflow |
@@ -32,9 +33,11 @@ If you are on `main`, create a branch: `git switch -c task-<slug>`.
 ```sh
 uv run python analytics-platform/scripts/manage.py task onboard "<slug>" \
   --description "<what belongs there>" \
+  --track persistent \
   --domain-folders "<folder>"
 ```
 
+Give `--track ad_hoc` instead for work delivered once. Never guess the track; ask.
 `--domain-folders` takes one or more paths inside the task. Use `.` for the top level. Give the
 option with no value for a task without domain folders.
 `.` cannot be combined with other paths, and no path may be inside another. If the script refuses, report every

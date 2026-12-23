@@ -114,7 +114,7 @@ def test_refusals_change_nothing(repo: Path, capsys: pytest.CaptureFixture[str])
 
     assert run(repo, *ONBOARD_BETA) == 1
     assert run(repo, "domain", "delete", "master", "--yes") == 1
-    assert run(repo, "task", "onboard", "loads", "--description", "Again") == 1
+    assert run(repo, "task", "onboard", "loads", "--description", "Again", "--track", "ad_hoc") == 1
 
     assert contents(repo) == before
     errors = capsys.readouterr().err
@@ -126,7 +126,8 @@ def test_task_commands(repo: Path) -> None:
     """A task can be added without domain folders and removed again."""
     before = contents(repo)
 
-    onboard = ("task", "onboard", "exports", "--description", "Out.", "--domain-folders")
+    onboard = ("task", "onboard", "exports", "--description", "Out.", "--track", "ad_hoc")
+    onboard = (*onboard, "--domain-folders")
     assert run(repo, *onboard) == 0
     assert run(repo, "validate") == 0
     assert not (repo / "exports" / "alpha").exists()
@@ -195,7 +196,8 @@ def test_task_delete_keeps_the_workspace_resolvable(
 ) -> None:
     """The preview names the project file, and uv still resolves after applying."""
     project = '[project]\nname = "{}"\nversion = "0"\nrequires-python = ">=3.12"\n'
-    onboard = ("task", "onboard", "exports", "--description", "Out.", "--domain-folders")
+    onboard = ("task", "onboard", "exports", "--description", "Out.", "--track", "ad_hoc")
+    onboard = (*onboard, "--domain-folders")
     assert run(repo, *onboard) == 0
     files = {
         "exports/pyproject.toml": project.format("exports") + "[tool.uv]\npackage = false\n",
@@ -227,3 +229,28 @@ def test_onboarding_with_a_bad_email_changes_nothing(
 
     assert contents(repo) == before
     assert "'beta' is not an email address" in capsys.readouterr().err
+
+
+def test_task_onboarding_without_a_track_changes_nothing(
+    repo: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The command line refuses before reading the repository and names the choices."""
+    before = contents(repo)
+
+    with pytest.raises(SystemExit) as exited:
+        run(repo, "task", "onboard", "exports", "--description", "Out.")
+
+    assert exited.value.code == 2
+    assert contents(repo) == before
+    assert "--track" in capsys.readouterr().err
+
+
+def test_onboarded_task_records_its_track(repo: Path) -> None:
+    """The new registry entry has the track given."""
+    assert (
+        run(repo, "task", "onboard", "exports", "--description", "Out.", "--track", "ad_hoc") == 0
+    )
+
+    registry = (repo / "tasks" / "registry.yml").read_text(encoding="utf-8")
+    assert "  exports:\n    track: ad_hoc\n" in registry
+    assert run(repo, "validate") == 0

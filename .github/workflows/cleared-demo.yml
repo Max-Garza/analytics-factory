@@ -53,5 +53,5 @@ jobs:
           --code-owner @nobody
       - run: >-
           uv run python analytics-platform/scripts/manage.py task onboard made-up-work
-          --description "Stands in for a new owner's first task."
+          --description "Stands in for a new owner's first task." --track ad_hoc
       - run: uv run python analytics-platform/scripts/check.py

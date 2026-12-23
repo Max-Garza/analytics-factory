@@ -45,7 +45,9 @@ _DOMAIN_FIELDS = {
     DOCUMENTS_FIELD,
 }
 _BUSINESS_OWNER_FIELDS = ("role", "name", "email")
-_TASK_FIELDS = {"domain_folders", "source_folders", DOCUMENTS_FIELD}
+# Persistent work keeps running after it is delivered; ad hoc work is delivered once.
+TRACKS = ("persistent", "ad_hoc")
+_TASK_FIELDS = {"track", "domain_folders", "source_folders", DOCUMENTS_FIELD}
 
 Snapshot = Mapping[str, str]
 
@@ -77,13 +79,15 @@ class Task:
     """One task folder and how the work inside it is organized.
 
     Domain folders belong in ``domain_folders``. Each folder directly inside one of the
-    ``source_folders`` is named after a source and declares its own owner.
+    ``source_folders`` is named after a source and declares its own owner. ``track`` is one of
+    ``TRACKS`` and says whether the task's work keeps running after it is delivered.
     """
 
     slug: str
     domain_folders: tuple[str, ...]
     source_folders: tuple[str, ...] = ()
     source_documents: tuple[str, ...] = ()
+    track: str = field(kw_only=True)
 
     def locations(self) -> tuple[str, ...]:
         """Return the repository paths that hold this task's domain folders."""
@@ -433,7 +437,20 @@ def _parse_task(slug: str, entry: dict, where: str, problems: list[str]) -> Task
     seen: list[str] = []
     domain_folders = _folders(entry.get("domain_folders"), "domain", seen, where, problems)
     source = _folders(entry.get("source_folders", []), "source", seen, where, problems)
-    return Task(slug, domain_folders, source, _documents(entry, where, problems))
+    documents = _documents(entry, where, problems)
+    return Task(slug, domain_folders, source, documents, track=_track(entry, where, problems))
+
+
+def _track(entry: dict, where: str, problems: list[str]) -> str:
+    """Return the task's track, or an empty string after reporting a missing or unknown one."""
+    if "track" not in entry:
+        problems.append(f"{where}: 'track' is required: {' or '.join(TRACKS)}")
+        return ""
+    track = entry["track"]
+    if track not in TRACKS:
+        problems.append(f"{where}: track '{track}' is not {' or '.join(TRACKS)}")
+        return ""
+    return track
 
 
 def _documents(entry: dict, where: str, problems: list[str]) -> tuple[str, ...]:

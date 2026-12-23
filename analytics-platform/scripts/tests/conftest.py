@@ -40,12 +40,15 @@ domains:
 TASKS = """\
 tasks:
   reports:
+    track: ad_hoc
     domain_folders:
       - .
   apps:
+    track: persistent
     domain_folders:
       - screens
   loads:
+    track: persistent
     domain_folders: []
     source_folders:
       - feeds

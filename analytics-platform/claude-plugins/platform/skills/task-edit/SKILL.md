@@ -1,6 +1,6 @@
 ---
 name: task-edit
-description: Update what this analytics monorepo records about a task folder, including what belongs there, its tools, workflow, source documents and where its domain folders go. Use when someone reports a change to a task, and also when requested work contradicts a task's documentation.
+description: Update what this analytics monorepo records about a task folder, including what belongs there, its track, its tools, workflow, source documents and where its domain folders go. Use when someone reports a change to a task, and also when requested work contradicts a task's documentation.
 ---
 
 # Edit a task
@@ -22,6 +22,7 @@ requester answers.
 | Tools, workflow | `tasks/<slug>/README.md` |
 | Standards the task depends on | `source_documents` in `tasks/registry.yml` |
 | Where domain and source folders go | `tasks/registry.yml` |
+| Track: whether the work keeps running after it is delivered | `track` in `tasks/registry.yml` |
 
 A file marked "Generated" must not be edited by hand. Change the source that its comment names,
 then run the command it gives. Renaming a task's identifier is not supported; say so.
@@ -35,6 +36,10 @@ Make the change and keep the rest of the document as it was.
 `.` (the top level) cannot be combined with other locations, and no location may be inside
 another. Changing a task from `.` to sub-types therefore means moving its existing work; ask
 before you do.
+
+A task's `track` is `persistent` if its work keeps running after it is delivered, or `ad_hoc`
+if it is delivered once. To change it, confirm with the requester that the new value describes
+all the task's work, not one piece of it, then edit `track` in `tasks/registry.yml`.
 
 When you add a location to `domain_folders`, create the domain folders in it:
 
