@@ -212,9 +212,17 @@ class FakeGitHub:
             sha = parse_qs(address.query).get("head_sha", [""])[0]
             runs = [run for run in self.runs if run["head_sha"] == sha]
             return {"workflow_runs": [{k: v for k, v in r.items() if k != "jobs"} for r in runs]}
+        if parts[3:5] == ["actions", "runs"] and len(parts) == 6:
+            return {k: v for k, v in self._run(int(parts[5])).items() if k != "jobs"}
         if parts[3:5] == ["actions", "runs"] and parts[6:] == ["jobs"]:
-            return {"jobs": next(r["jobs"] for r in self.runs if r["id"] == int(parts[5]))}
+            return {"jobs": self._run(int(parts[5]))["jobs"]}
         raise AssertionError(f"the simulated GitHub does not know: gh api {path}")
+
+    def _run(self, number: int) -> dict:
+        found = [run for run in self.runs if run["id"] == number]
+        if not found:
+            raise subprocess.CalledProcessError(1, ["gh"], stderr=f"no run {number}")
+        return found[0]
 
     def sub_issues(self, parent: int) -> dict[int, dict]:
         """The sub-issues of a request, open or closed."""

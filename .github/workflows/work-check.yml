@@ -1,0 +1,41 @@
+name: work check
+
+# The required check for request work: refuses a pull request that may not serve its sub-issue yet.
+# No AI and no secrets. pull_request_target runs this file and the scripts of the default branch,
+# never the pull request's, so a pull request cannot change what checks it. Only the pull request's
+# number reaches the script. Editing the body runs it again, so answering a question needs no push.
+on:
+  pull_request_target:
+    types: [opened, edited, synchronize, reopened, ready_for_review]
+    branches: [main]
+
+permissions:
+  contents: read
+
+# Only the latest version of a pull request's body matters.
+concurrency:
+  group: work-check-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  # The job name is a required status check set by protect_main.py.
+  work:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      issues: read
+      pull-requests: read
+      actions: read
+      checks: read
+    env:
+      GH_TOKEN: ${{ github.token }}
+      PULL: ${{ github.event.pull_request.number }}
+    steps:
+      # The default branch, never the pull request's code.
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@v10.4.2
+      - run: uv sync --locked
+      - run: uv run python analytics-platform/scripts/work.py check "$PULL"
