@@ -45,6 +45,8 @@ _HEADING = re.compile(r"^(#{1,6})[ \t]+(.*?)[ \t#]*$")
 _ITEM = re.compile(r"^[-*][ \t]+(.*)$")
 _TASK = re.compile(r"^\*\*([a-z0-9-]+)\*\*, domain \*\*", re.MULTILINE)
 _MENTION = re.compile(r"@(?=[\w-])")
+# Terminal colour and cursor codes, which tools such as dbt print and a comment shows as noise.
+_TERMINAL_CODE = re.compile(r"\x1b\[[0-9;?]*[A-Za-z]")
 
 
 @dataclass(frozen=True)
@@ -498,6 +500,11 @@ def outcome(track: str, steps: Mapping[str, str]) -> tuple[str, tuple[tuple[str,
     return (f"failed-{failed}" if failed else "passed"), results
 
 
+def plain_output(text: str) -> str:
+    """Return a command's output without terminal colour codes, as a comment should show it."""
+    return _TERMINAL_CODE.sub("", text)
+
+
 def _fenced(text: str) -> str:
     longest = max((len(m) for m in re.findall(r"`+", text)), default=0)
     fence = "`" * max(3, longest + 1)
@@ -556,7 +563,7 @@ def result_comment(
                 "",
                 f"<details><summary>{stage} output</summary>",
                 "",
-                _fenced(outputs[stage]),
+                _fenced(plain_output(outputs[stage])),
                 "",
                 "</details>",
             ]
