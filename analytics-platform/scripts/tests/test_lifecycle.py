@@ -444,6 +444,16 @@ def test_the_result_names_stages_without_a_task_check() -> None:
     assert text.endswith(f"{lifecycle.result_marker(14, SHA, 'passed')}\n")
 
 
+def test_outputs_lose_their_terminal_colours() -> None:
+    """Coloured lines, as some tools print them, show as their text alone."""
+    output = "\x1b[0m15:39:52  1 of 2 PASS unique_id [\x1b[32mPASS\x1b[0m in 0.03s]\x1b[?25h"
+    text = lifecycle.result_comment(work(), 101, SHA, ALL_STEPS, {"publish": output})
+
+    assert "15:39:52  1 of 2 PASS unique_id [PASS in 0.03s]" in text
+    assert "\x1b" not in text
+    assert lifecycle.plain_output("no codes [1m]") == "no codes [1m]"
+
+
 def test_a_failed_result_says_how_to_fix_it() -> None:
     """Later steps did not run; a task's own check is not called missing."""
     steps = {"publish": "success", "verify": "failure"}

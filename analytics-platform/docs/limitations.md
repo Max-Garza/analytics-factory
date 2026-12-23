@@ -60,9 +60,15 @@ push to `main` counts as evidence, because only a merged pull request can push t
 administrator can bypass the ruleset and push to `main`, and that push would produce a run that counts.
 The evidence proves a merge to `main`, not who made it.
 
+The work check itself needs an Actions policy that allows `pull_request_target`, which GitHub blocks on
+public repositories by default. That policy is a repository setting, outside the files this repository
+checks, so an administrator can change or delete it without review. The check then stops starting,
+and every pull request waits for it.
+
 **In a real build:** agents use their own accounts or tokens, which cannot approve, and approvals come
 from people signed in with the company's sign-in, ideally with a second factor for this step. Nobody
-can bypass the ruleset on `main`, administrators included, and any bypass raises an alert.
+can bypass the ruleset on `main`, administrators included, and any bypass raises an alert. Repository
+settings, the Actions policy among them, are managed as code and reviewed like any other change.
 
 ## Teams cannot approve plans
 

@@ -261,6 +261,16 @@ Done means its after-merge run passed every stage, not merely that it was merged
 runs the check again, so answering a question needs no push. A pull request without a `Work for` line
 is not request work, and passes. `scripts/protect_main.py` makes both `check` and `work` required.
 
+The work check runs on `pull_request_target`, which GitHub blocks on public repositories by default:
+until it is allowed, the check never starts, and no pull request can merge. A repository
+administrator allows it once, under **Settings**, **Actions**, **Policies**, with an active policy
+whose event rule lists `pull_request_target`. If that policy covers every workflow, its rule must
+also list every event the other workflows use, such as `pull_request`, `push`, `issue_comment`,
+`issues`, `schedule` and `workflow_dispatch`, or they stop running. A policy that covers only
+`.github/workflows/work-check.yml` needs only `pull_request_target`. Allowing it is safe here
+because the check never checks out or runs the pull request's code. See
+[limitations](docs/limitations.md#approvals-prove-an-account-not-a-person).
+
 After each merge, [another workflow](../.github/workflows/work-merged.yml) runs the remaining stages
 of the sub-issue the merge serves, one step each: publish, verify and monitor for persistent work,
 verify alone for ad hoc work. It stops at the first failure. Its last step comments the result of
