@@ -264,12 +264,13 @@ def test_the_work_check_never_checks_out_the_pull_request() -> None:
     assert (args.command, args.pull) == ("check", 7)
 
 
-def test_the_work_check_only_reads() -> None:
-    """It writes nothing and uses no secret."""
+def test_the_work_check_writes_only_issues() -> None:
+    """For the status comment; everything else it only reads, and it uses no secret."""
     job = WORK_CHECK["jobs"][protect_main.WORK_CHECK]
 
     assert WORK_CHECK["permissions"] == {"contents": "read"}
-    assert set(job["permissions"].values()) == {"read"}
+    assert {name for name, level in job["permissions"].items() if level != "read"} == {"issues"}
+    assert job["permissions"]["issues"] == "write"
     assert "secrets." not in str(WORK_CHECK)
 
 
@@ -336,6 +337,7 @@ def test_the_after_merge_run_takes_only_numbers_and_commits() -> None:
     assert stages["permissions"]["issues"] == "write" and "contents" not in {
         key for key, value in stages["permissions"].items() if value == "write"
     }
+    assert stages["permissions"]["checks"] == "read"
     [args] = work_commands(find, {"$SHA": "a" * 40})
     assert args.command == "find"
     assert set(find["outputs"]) == {"issue", "request", "track"}

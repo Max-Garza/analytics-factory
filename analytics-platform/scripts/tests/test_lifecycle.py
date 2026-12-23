@@ -1,5 +1,7 @@
 """Tests for the stages of a sub-issue and the work check, without GitHub."""
 
+import dataclasses
+import inspect
 from dataclasses import replace
 from pathlib import Path
 
@@ -492,6 +494,163 @@ def test_comments_mention_nobody_and_are_read_as_nothing(text: str) -> None:
     assert lifecycle.closing_references(text) == ()
     commented = work(pulls=(Pull(102, text, "MERGED", merge_commit=SHA),))
     assert not lifecycle.progress(commented).done
+
+
+# The status comment (work-status 1.1)
+
+
+def stage_lines(text: str) -> list[str]:
+    """The stage lines of a status comment."""
+    return [line for line in text.splitlines() if line.startswith("- ")]
+
+
+def status_cases() -> list[tuple[str, Progress, str, dict[str, str]]]:
+    """A progress in each state a stage can be shown in, on both tracks."""
+    failed = {"publish": "success", "verify": "failure", "monitor": "skipped"}
+    cases = []
+    for track in (PERSISTENT, AD_HOC):
+        cases += [
+            (track, lifecycle.progress(work(track)), "at spec, current", {"spec": CURRENT}),
+            (
+                track,
+                lifecycle.progress(work(track, pulls=(merged(),), runs=(run(),))),
+                "done",
+                dict.fromkeys(lifecycle.stages(track), PASSED),
+            ),
+            (
+                track,
+                lifecycle.progress(work(track, pulls=(merged(),), runs=(run(steps=failed),))),
+                "at verify, blocked",
+                {"review": PASSED, "verify": BLOCKED},
+            ),
+            (
+                track,
+                lifecycle.progress(
+                    work(track, pulls=(Pull(102, "Work for #14", checks=GREEN),)), [at_verify(13)]
+                ),
+                "at check, waiting",
+                {"build": PASSED, "check": WAITING, "review": WAITING},
+            ),
+        ]
+    return cases
+
+
+@pytest.mark.parametrize(("track", "progress", "heading", "some"), status_cases())
+def test_the_status_shows_each_stage_state_on_both_tracks(
+    track: str, progress: Progress, heading: str, some: dict[str, str]
+) -> None:
+    """Every stage of the track in order, with the state the lifecycle gave it."""
+    text = lifecycle.status_comment(progress)
+
+    assert text.startswith(f"**Work status: {heading}")
+    assert stage_lines(text) == [f"- {stage}: {shown}" for stage, shown in progress.stages]
+    assert [line.split(":")[0][2:] for line in stage_lines(text)] == list(lifecycle.stages(track))
+    assert all(f"- {stage}: {shown}" in text for stage, shown in some.items())
+    assert text.endswith(f"\n\n{lifecycle.status_marker(14)}\n")
+    assert "@" not in text and lifecycle.read_work_for(text) == ()
+
+
+def test_a_waiting_status_names_its_blocker_and_what_is_next() -> None:
+    """With the blocker's stage, as the status command prints it."""
+    pull = Pull(102, "Work for #14", checks=GREEN)
+    text = lifecycle.status_comment(
+        lifecycle.progress(work(AD_HOC, pulls=(pull,)), [at_verify(13)])
+    )
+
+    assert "Ad hoc track, pull request #102." in text
+    assert "Next, check needs: waiting for #13, at verify, blocked\n" in text
+    assert "Waiting for #13, at verify, blocked\n" in text
+    assert f"`{lifecycle.STATUS_COMMAND} 14`" in text
+
+
+def test_the_same_evidence_gives_the_same_text() -> None:
+    """It holds no time, so a rerun has nothing to edit."""
+    first = lifecycle.status_comment(lifecycle.progress(work()))
+
+    assert lifecycle.status_comment(lifecycle.progress(work())) == first
+
+
+def test_a_sub_issue_whose_blockers_are_done_can_go_ahead() -> None:
+    """And a work check that failed before that must be run again."""
+    early = Pull(102, "Work for #14", checks=(Check("work", "FAILURE", "2026-12-22T10:30:00Z"),))
+    progress = lifecycle.progress(work(pulls=(early,)), [done(13)])
+
+    notes = lifecycle.status_notes(progress, [done(13)], early)
+
+    assert notes[0] == "Every sub-issue this one waited for is done, so it can go ahead."
+    assert "push to the pull request or edit" in notes[1]
+    assert "can go ahead" in lifecycle.status_comment(progress, notes)
+    assert lifecycle.status_notes(progress, [done(13)], None) == notes[:1]
+    assert lifecycle.status_notes(progress, [], early) == []
+    waiting = lifecycle.progress(work(pulls=(early,)), [done(13), at_verify(15)])
+    assert lifecycle.status_notes(waiting, [done(13), at_verify(15)], early) == []
+
+
+def comment(id_: int, body: str, author: str = "github-actions", role: str = "NONE"):
+    """A comment on #14."""
+    return lifecycle.IssueComment(id_, body, author, role)
+
+
+TEXT = lifecycle.status_comment(lifecycle.progress(work()))
+
+
+@pytest.mark.parametrize(
+    ("comments", "expected"),
+    [
+        ([], lifecycle.StatusEdits(create=True)),
+        ([comment(1, "Looks good")], lifecycle.StatusEdits(create=True)),
+        ([comment(5, TEXT)], lifecycle.StatusEdits()),
+        ([comment(5, TEXT.replace("\n", "\r\n").rstrip())], lifecycle.StatusEdits()),
+        (
+            [comment(5, TEXT.replace("spec: current", "spec: passed"))],
+            lifecycle.StatusEdits(edit=5),
+        ),
+        (
+            [comment(9, TEXT, "alpha-owner", "OWNER"), comment(5, "old\n" + TEXT)],
+            lifecycle.StatusEdits(edit=5, delete=(9,)),
+        ),
+        (
+            [comment(5, TEXT), comment(6, TEXT), comment(7, TEXT)],
+            lifecycle.StatusEdits(delete=(6, 7)),
+        ),
+        ([comment(5, TEXT, "riley", "NONE")], lifecycle.StatusEdits(create=True)),
+        (
+            [comment(4, TEXT, "riley", "CONTRIBUTOR"), comment(5, TEXT)],
+            lifecycle.StatusEdits(),
+        ),
+        ([comment(5, TEXT.replace("14 -->", "15 -->"))], lifecycle.StatusEdits(create=True)),
+    ],
+    ids=[
+        "none",
+        "other comments",
+        "unchanged",
+        "line endings only",
+        "edited",
+        "duplicate kept oldest",
+        "three copies",
+        "marker copied by someone without a role",
+        "copied marker ignored beside the real one",
+        "another sub-issue's marker",
+    ],
+)
+def test_the_status_edits_leave_one_right_comment(
+    comments: list, expected: lifecycle.StatusEdits
+) -> None:
+    """Only counted comments are kept, rewritten or deleted; anyone else's is never touched."""
+    edits = lifecycle.status_edits(14, comments, TEXT)
+
+    assert edits == expected
+    assert edits.nothing == (expected == lifecycle.StatusEdits())
+
+
+def test_the_stage_functions_never_receive_comment_text() -> None:
+    """Work holds no comments, so no comment, a status comment included, can decide a stage."""
+    names = {each.name for each in dataclasses.fields(Work)}
+
+    assert not names & {"comments", "status", "body"}
+    assert set(inspect.signature(lifecycle.progress).parameters) == {"work", "blockers", "required"}
+    claimed = TEXT.replace("spec: current", "spec: passed")
+    assert lifecycle.progress(work(title=claimed)).current == "spec"
 
 
 # The pull request template (2.3)

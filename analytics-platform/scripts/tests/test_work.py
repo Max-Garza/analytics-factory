@@ -1,9 +1,11 @@
 """Tests for the work commands, with a simulated GitHub and a substituted runner."""
 
+import subprocess
 from collections.abc import Callable, Sequence
 from pathlib import Path
 from typing import Any
 
+import lifecycle
 import pytest
 import work
 from lifecycle import QUESTIONS_HEADING
@@ -67,6 +69,29 @@ def run(tmp_path: Path, make_files: Callable[..., dict[str, str]], capsys) -> Ca
     return call
 
 
+def comments(gh: Any, number: int) -> list[str]:
+    """The bodies of an issue's comments, other than its status comment."""
+    marker = lifecycle.status_marker(number)
+    return [each["body"] for each in gh.issues[number]["comments"] if marker not in each["body"]]
+
+
+def statuses(gh: Any, number: int) -> list[str]:
+    """The bodies of an issue's status comments."""
+    marker = lifecycle.status_marker(number)
+    return [each["body"] for each in gh.issues[number]["comments"] if marker in each["body"]]
+
+
+def only_status(gh: Any) -> bool:
+    """Whether every change made was to a status comment."""
+    for words in gh.changes:
+        if words[:2] == ["issue", "comment"]:
+            if not statuses(gh, int(words[2])):
+                return False
+        elif words[:2] != ["api", "--method"]:
+            return False
+    return True
+
+
 def fail_runner(command: Sequence[str], cwd: Path) -> tuple[int, str]:
     """A runner for commands that must run nothing."""
     raise AssertionError(f"nothing should run, but {command} did")
@@ -89,8 +114,9 @@ def test_a_pull_request_that_may_serve_its_sub_issue_passes(run, github: Any) ->
         "  ok: no other open pull request serves it",
         "  ok: every open question is answered",
         "  ok: every blocker is done",
+        "Wrote the status comment on #14",
     ]
-    assert github.changes == []
+    assert only_status(github) and comments(github, 14) == []
 
 
 def test_a_pull_request_without_a_work_for_line_passes(run, github: Any) -> None:
@@ -138,7 +164,7 @@ def test_each_refusal_fails_the_check(
     assert code == 1
     assert "Work check for #102: refused" in out
     assert f"  refused: {refusal}" in out
-    assert github.changes == []
+    assert only_status(github)
 
 
 def test_a_run_that_is_not_the_after_merge_run_is_no_evidence(run, github: Any) -> None:
@@ -169,6 +195,98 @@ def test_without_gh_it_says_what_it_needs(run) -> None:
     assert code == 1 and "this needs the gh CLI" in err
 
 
+# The status comment (work-status 1.2)
+
+
+def test_the_first_work_check_writes_the_status(run, github: Any) -> None:
+    """Spec is current while the question is unanswered, and nothing else changes."""
+    github.add_pull(102, "Work for #14\n")
+
+    assert run("check", "102", gh=github)[0] == 1
+
+    [status] = statuses(github, 14)
+    assert status.startswith("**Work status: at spec, current.**")
+    assert "Ad hoc track, pull request #102." in status
+    assert [words[:3] for words in github.changes] == [["issue", "comment", "14"]]
+
+
+def test_an_unchanged_rerun_edits_nothing(run, github: Any) -> None:
+    """The same evidence gives the same comment."""
+    github.add_pull(102, ANSWERED)
+    run("check", "102", gh=github)
+    github.changes.clear()
+
+    code, out, _ = run("check", "102", gh=github)
+
+    assert code == 1 and github.changes == []
+    assert "The status comment on #14 is already right." in out
+    assert len(statuses(github, 14)) == 1
+
+
+def test_an_edited_status_is_rewritten_and_decides_nothing(run, github: Any) -> None:
+    """Claiming every stage passed changes no stage, and the next run puts the evidence back."""
+    done(github)
+    github.add_pull(102, "Work for #14\n")
+    run("check", "102", gh=github)
+    [status] = github.issues[14]["comments"]
+    written = status["body"]
+    status["body"] = written.replace("at spec, current", "done").replace(": waiting", ": passed")
+    github.changes.clear()
+
+    code, out, _ = run("check", "102", gh=github)
+
+    assert code == 1 and "Rewrote the status comment on #14" in out
+    assert [words[:3] for words in github.changes] == [["api", "--method", "PATCH"]]
+    assert statuses(github, 14) == [written]
+
+
+def test_duplicates_left_by_a_cancelled_run_are_repaired(run, github: Any) -> None:
+    """The oldest is kept and rewritten, the rest deleted; a copied marker is left alone."""
+    github.add_pull(102, ANSWERED)
+    marker = f"stale\n\n{lifecycle.status_marker(14)}\n"
+    github.say(14, marker, "github-actions")
+    copied = github.say(14, marker, "riley")
+    github.say(14, marker, "github-actions")
+
+    code, out, _ = run("check", "102", gh=github)
+
+    assert code == 1 and "Rewrote the status comment on #14, removing 1 extra" in out
+    bodies = [(each["author"]["login"], each["body"]) for each in github.issues[14]["comments"]]
+    assert bodies[0][0] == "github-actions" and bodies[0][1].startswith("**Work status:")
+    assert bodies[1] == ("riley", marker)
+    assert len(bodies) == 2 and github.issues[14]["comments"][1]["url"] == copied
+
+
+def test_a_status_written_while_checks_run(run, github: Any) -> None:
+    """The work check counts its own result; the main check is named as not finished."""
+    done(github)
+    github.add_pull(102, ANSWERED)
+
+    assert run("check", "102", gh=github)[0] == 0
+
+    [status] = statuses(github, 14)
+    assert "- check: current\n" in status
+    assert "Next, check needs: not finished: check\n" in status
+    assert "work" not in status.split("Next,")[1].split("\n")[0]
+
+
+def test_a_status_that_cannot_be_written_does_not_change_the_check(run, github: Any) -> None:
+    """The decision stands, and the log says the comment was not written."""
+    done(github)
+    github.add_pull(102, ANSWERED)
+
+    def refusing(words: Sequence[str], body: str | None) -> str:
+        if list(words[:2]) == ["issue", "comment"]:
+            raise subprocess.CalledProcessError(1, ["gh"], stderr="Resource not accessible\n")
+        return github(words, body)
+
+    code, out, _ = run("check", "102", gh=refusing)
+
+    assert code == 0 and "Work check for #102: passed" in out
+    assert "Note: the status comment on #14 was not written: Resource not accessible" in out
+    assert statuses(github, 14) == []
+
+
 # status (3.2)
 
 
@@ -180,7 +298,7 @@ def test_status_prints_the_stages_and_changes_nothing(run, github: Any) -> None:
     code, out, _ = run("status", "14", gh=github)
 
     assert code == 0
-    assert out.splitlines() == [
+    assert out.splitlines()[:12] == [
         "#14, ad hoc track, pull request #102",
         "  spec: passed",
         "  build: passed",
@@ -189,6 +307,10 @@ def test_status_prints_the_stages_and_changes_nothing(run, github: Any) -> None:
         "  verify: waiting",
         "Next, check needs: waiting for #13, at spec",
         "Waiting for #13, at spec",
+        "",
+        "The status comment for #14, not written: run again with --yes to write it.",
+        "",
+        "**Work status: at check, waiting.**",
     ]
     assert github.changes == []
 
@@ -203,7 +325,8 @@ def test_status_says_when_a_check_ran_too_early(run, github: Any) -> None:
 
     assert code == 0
     assert "Next, check needs: failed: work; not finished: check" in out
-    assert out.rstrip().endswith("edit its body to run it again.")
+    assert "so it can go ahead.\nThe work check ran before" in out
+    assert "edit its body to run it again.\n\nThe status comment for #14, not written" in out
     assert github.changes == []
 
 
@@ -214,14 +337,32 @@ def test_status_of_a_done_sub_issue(run, github: Any) -> None:
     code, out, _ = run("status", "13", gh=github)
 
     assert code == 0 and out.splitlines()[0] == "#13, persistent track, pull request #101"
-    assert out.rstrip().endswith("Done: every stage passed.")
+    assert "\nDone: every stage passed.\n" in out
+    assert out.rstrip().endswith(lifecycle.status_marker(13))
 
 
 def test_status_of_an_issue_that_is_not_request_work(run, github: Any) -> None:
-    """It is refused."""
-    code, _, err = run("status", "12", gh=github)
+    """It is refused, with or without confirmation, and nothing is written."""
+    for args in (["status", "12"], ["status", "12", "--yes"]):
+        code, _, err = run(*args, gh=github)
 
-    assert code == 1 and "#12 is not a sub-issue of a request" in err
+        assert code == 1 and "#12 is not a sub-issue of a request" in err
+    assert github.changes == []
+
+
+def test_status_yes_writes_the_comment_the_preview_showed(run, github: Any) -> None:
+    """For a sub-issue made before status comments; a second run edits nothing."""
+    _, preview, _ = run("status", "13", gh=github)
+    assert github.changes == []
+
+    code, out, _ = run("status", "13", "--yes", gh=github)
+
+    assert code == 0 and "Wrote the status comment on #13" in out
+    [status] = statuses(github, 13)
+    assert preview.endswith(status)
+    github.changes.clear()
+    assert "already right" in run("status", "13", "--yes", gh=github)[1]
+    assert github.changes == []
 
 
 # find (3.5 runs it in the first job)
@@ -353,11 +494,6 @@ def test_a_commit_that_is_not_request_work_is_refused(run, github: Any) -> None:
 # close (3.4)
 
 
-def comments(gh: Any, number: int) -> list[str]:
-    """The bodies of an issue's comments."""
-    return [each["body"] for each in gh.issues[number]["comments"]]
-
-
 def close(run: Callable[..., Any], gh: Any, sha: str, run_id: int, logs: Path | None = None):
     """Run what the last step of the after-merge workflow runs."""
     extra = ["--logs", str(logs)] if logs else []
@@ -382,6 +518,8 @@ def test_a_persistent_pass_closes_the_sub_issue(run, merged: Any, tmp_path: Path
     )
     assert "Request #12 still has open work: #14" in out
     assert comments(merged, 12) == []
+    [status] = statuses(merged, 13)
+    assert status.startswith("**Work status: done.**")
 
 
 def test_an_ad_hoc_pass_closes_the_last_sub_issue_and_tells_the_request(run, github: Any) -> None:
@@ -429,6 +567,8 @@ def test_a_failure_at_any_stage_leaves_the_sub_issue_open(
 
     [result] = comments(merged, 13)
     assert result.startswith(f"**Work result: failed at {stage}.**")
+    [status] = statuses(merged, 13)
+    assert status.startswith(f"**Work status: at {stage}, blocked.**")
     assert merged.issues[13]["state"] == "OPEN"
     merged.add_pull(102, ANSWERED)
     assert run("check", "102", gh=merged)[0] == 1
@@ -468,6 +608,45 @@ def test_a_run_that_is_not_the_after_merge_run_is_refused(run, merged: Any) -> N
 
     assert code == 1 and f"is not the after-merge run for {SHA}" in err
     assert merged.changes == []
+
+
+def test_the_last_blocker_done_tells_the_work_that_waited(run, github: Any) -> None:
+    """It can go ahead, and its pull request's failed work check must be run again."""
+    early = {"name": "work", "conclusion": "FAILURE", "completedAt": "2026-12-23T10:59:00Z"}
+    github.add_pull(102, ANSWERED, statusCheckRollup=[early])
+    done(github)
+
+    code, out, _ = close(run, github, SHA, github.runs[-1]["id"])
+
+    assert code == 0 and "Wrote the status comment on #14" in out
+    [status] = statuses(github, 14)
+    assert "Every sub-issue this one waited for is done, so it can go ahead." in status
+    assert "push to the pull request or edit its body to run it again." in status
+    assert "Waiting for" not in status
+
+
+def test_another_blocker_left_is_named(run, github: Any) -> None:
+    """With its stage; the sub-issue it blocks does not go ahead yet."""
+    github.issues[15] = sub_issue(15, "third", "apps")
+    github.issues[14]["blocked"] = [13, 15]
+    done(github)
+
+    assert close(run, github, SHA, github.runs[-1]["id"])[0] == 0
+
+    [status] = statuses(github, 14)
+    assert "Waiting for #15, at spec\n" in status
+    assert "#13" not in status and "can go ahead" not in status
+    assert statuses(github, 15) == []
+
+
+def test_a_closed_sub_issue_that_waited_is_left_alone(run, github: Any) -> None:
+    """Only open sub-issues get a status."""
+    github.issues[14]["state"] = "CLOSED"
+    done(github)
+
+    assert close(run, github, SHA, github.runs[-1]["id"])[0] == 0
+
+    assert statuses(github, 14) == []
 
 
 def test_closing_a_merge_that_is_not_request_work_does_nothing(run, github: Any) -> None:

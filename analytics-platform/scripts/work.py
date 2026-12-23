@@ -3,11 +3,13 @@
 Usage: ``uv run python analytics-platform/scripts/work.py <command>``
 
 ``check <pr>`` is the required work check: it fails when a pull request may not serve its sub-issue
-yet. ``status <issue>`` prints a sub-issue's stages and changes nothing. The after-merge workflow
-runs the rest for the commit a merge made: ``find <sha>`` prints the sub-issue as lines for
-``$GITHUB_OUTPUT``, ``run <stage> <sha>`` carries out one stage, and ``close <sha>`` reports the
-result and closes the sub-issue once every stage passed. All of them need the ``gh`` CLI, signed in.
-``lifecycle`` makes every decision; this module only gathers facts and acts on them.
+yet. ``status <issue>`` prints a sub-issue's stages and changes nothing; with ``--yes`` it writes
+the sub-issue's status comment. The after-merge workflow runs the rest for the commit a merge made:
+``find <sha>`` prints the sub-issue as lines for ``$GITHUB_OUTPUT``, ``run <stage> <sha>`` carries
+out one stage, and ``close <sha>`` reports the result and closes the sub-issue once every stage
+passed. ``check`` and ``close`` also rewrite the status comment, which is display only. All of them
+need the ``gh`` CLI, signed in. ``lifecycle`` makes every decision; this module only gathers facts
+and acts on them.
 """
 
 import argparse
@@ -23,16 +25,18 @@ from pathlib import Path
 import lifecycle
 from analytics_core import find_repo_root
 from briefs import read_registry
-from lifecycle import AFTER_MERGE, PUBLISH, Check, Progress, Pull, Run, Work
+from lifecycle import AFTER_MERGE, PUBLISH, Check, IssueComment, Progress, Pull, Run, Work
 from operations import RefusedError
 from plan_approval import read_marker
-from protect_main import Gh, run_gh
+from protect_main import WORK_CHECK, Gh, run_gh
 from registry import Registry
 from request_issue import WORK_LABEL
 from sub_issues import PULL_FIELDS, list_pulls, pulls_for
 
-_ISSUE_FIELDS = "number,title,state,stateReason,labels,body,blockedBy,comments"
+_ISSUE_FIELDS = "number,title,state,stateReason,labels,body,blockedBy,blocking,comments"
 _SHA = re.compile(r"[0-9a-f]{7,40}")
+_COMMENT_ID = re.compile(r"#issuecomment-(\d+)$")
+_COMMENTS = "repos/{owner}/{repo}/issues/comments"
 # The check each task runs at verify and monitor, by task and stage, as arguments for Python. No
 # task defines one yet, so those stages pass and say so; a task's own change adds its check here.
 TASK_CHECKS: dict[tuple[str, str], tuple[str, ...]] = {}
@@ -168,6 +172,11 @@ class Facts:
         words = ["pr", "view", str(number), "--json", "statusCheckRollup"]
         return read_checks(json.loads(self.gh(words, None)).get("statusCheckRollup") or ())
 
+    def comments(self, number: int) -> tuple[IssueComment, ...]:
+        """An issue's comments, read again, since a run may have changed them."""
+        words = ["issue", "view", str(number), "--json", "comments"]
+        return read_comments(json.loads(self.gh(words, None)).get("comments") or ())
+
 
 def read_pull(data: dict, checks: tuple[Check, ...] = ()) -> Pull:
     """Read a pull request as ``gh pr`` gives it."""
@@ -208,6 +217,109 @@ def read_checks(rollup: Sequence[dict]) -> tuple[Check, ...]:
     return tuple(found)
 
 
+def read_comments(data: Sequence[dict]) -> tuple[IssueComment, ...]:
+    """Read an issue's comments as ``gh issue view`` gives them; one without an id is left out."""
+    found = []
+    for each in data:
+        number = _COMMENT_ID.search(each.get("url") or "")
+        if number:
+            author = (each.get("author") or {}).get("login") or ""
+            found.append(
+                IssueComment(
+                    int(number[1]),
+                    each.get("body") or "",
+                    author,
+                    each.get("authorAssociation") or "",
+                )
+            )
+    return tuple(found)
+
+
+def _with_own(checks: tuple[Check, ...], own: Check | None) -> tuple[Check, ...]:
+    """Put a check's known result in place of the one GitHub still shows as running."""
+    if own is None:
+        return checks
+    return (*(each for each in checks if each.name != own.name), own)
+
+
+def where_it_stands(
+    number: int, facts: Facts, own: tuple[int, Check] | None = None
+) -> tuple[Progress, list[str]]:
+    """Work out a sub-issue's progress from evidence, with the notes its status adds.
+
+    Args:
+        number: The sub-issue.
+        facts: Gathers the evidence.
+        own: A pull request and the result of a check on it that is known before GitHub shows it,
+            as the work check knows its own.
+
+    Raises:
+        RefusedError: If the issue is not request work.
+    """
+    work = facts.work(number)
+    if work is None:
+        raise RefusedError([f"#{number} is not a sub-issue of a request"])
+    blockers = facts.blockers(number)
+    pulls = tuple(
+        replace(
+            pull,
+            checks=_with_own(
+                facts.checks(pull.number), own[1] if own and own[0] == pull.number else None
+            ),
+        )
+        if pull.state == "OPEN"
+        else pull
+        for pull in work.pulls
+    )
+    found = lifecycle.progress(replace(work, pulls=pulls), blockers)
+    shown = [pull for pull in pulls if pull.number == found.pull and pull.state == "OPEN"]
+    return found, lifecycle.status_notes(found, blockers, shown[0] if shown else None)
+
+
+def write_status(number: int, text: str, facts: Facts, say: Say = print) -> bool:
+    """Leave a sub-issue with exactly one status comment that says ``text``.
+
+    The comment kept is rewritten before any extra one is deleted, so a run cancelled in between
+    still leaves a right comment, and the next run deletes what is left.
+
+    Returns:
+        Whether anything changed on GitHub.
+    """
+    edits = lifecycle.status_edits(number, facts.comments(number), text)
+    if edits.nothing:
+        say(f"The status comment on #{number} is already right.")
+        return False
+    if edits.create:
+        facts.gh(["issue", "comment", str(number), "--body-file", "-"], text)
+    if edits.edit is not None:
+        path = f"{_COMMENTS}/{edits.edit}"
+        facts.gh(["api", "--method", "PATCH", path, "--input", "-"], json.dumps({"body": text}))
+    for each in edits.delete:
+        facts.gh(["api", "--method", "DELETE", f"{_COMMENTS}/{each}"], None)
+    removed = f", removing {len(edits.delete)} extra" if edits.delete else ""
+    say(f"{'Wrote' if edits.create else 'Rewrote'} the status comment on #{number}{removed}")
+    return True
+
+
+def show_status(
+    number: int, facts: Facts, say: Say = print, own: tuple[int, Check] | None = None
+) -> bool:
+    """Write a sub-issue's status comment, saying so instead of failing when it cannot.
+
+    The comment is display only, so a failure to write it must not change what a run decided.
+
+    Returns:
+        Whether anything changed on GitHub.
+    """
+    try:
+        found, notes = where_it_stands(number, facts, own)
+        return write_status(number, lifecycle.status_comment(found, notes), facts, say)
+    except (RefusedError, subprocess.CalledProcessError) as error:
+        why = "; ".join(error.reasons) if isinstance(error, RefusedError) else error.stderr
+        say(f"Note: the status comment on #{number} was not written: {(why or '').strip()}")
+        return False
+
+
 def check(number: int, facts: Facts) -> bool:
     """Print the work check's decision for a pull request, and say whether it passed."""
     words = ["pr", "view", str(number), "--json", PULL_FIELDS]
@@ -230,29 +342,31 @@ def check(number: int, facts: Facts) -> bool:
         print(f"  ok: {line}")
     for line in decision.refusals:
         print(f"  refused: {line}")
+    if named is not None and named_open:
+        own = Check(WORK_CHECK, "FAILURE" if decision.refusals else lifecycle.SUCCESS)
+        show_status(lines[0], facts, own=(number, own))
     return not decision.refusals
 
 
-def status(number: int, facts: Facts) -> Progress:
-    """Print where a sub-issue stands, without changing anything.
+def status(number: int, facts: Facts, yes: bool = False) -> Progress:
+    """Print where a sub-issue stands, and the status comment it should have.
+
+    Without ``yes`` nothing changes; with it the comment is written, for sub-issues that have none.
 
     Raises:
         RefusedError: If the issue is not request work.
     """
-    work = facts.work(number)
-    if work is None:
-        raise RefusedError([f"#{number} is not a sub-issue of a request"])
-    blockers = facts.blockers(number)
-    pulls = tuple(
-        replace(pull, checks=facts.checks(pull.number)) if pull.state == "OPEN" else pull
-        for pull in work.pulls
-    )
-    found = lifecycle.progress(replace(work, pulls=pulls), blockers)
-    for line in lifecycle.describe(found):
+    found, notes = where_it_stands(number, facts)
+    for line in [*lifecycle.describe(found), *notes]:
         print(line)
-    shown = [pull for pull in pulls if pull.number == found.pull and pull.state == "OPEN"]
-    if shown and (stale := lifecycle.stale_check(shown[0], blockers)):
-        print(stale)
+    text = lifecycle.status_comment(found, notes)
+    if yes:
+        write_status(number, text, facts)
+    else:
+        print(
+            f"\nThe status comment for #{number}, not written: run again with --yes to write it.\n"
+        )
+        print(text, end="")
     return found
 
 
@@ -382,14 +496,29 @@ def close(sha: str, run_id: int, logs: Path | None, facts: Facts, say: Say = pri
         say(f"Reported the result on #{work.number}: {result}")
         changed = True
     if result != "passed":
-        return changed
+        return show_status(work.number, facts, say) or changed
     if issue.get("state") == "OPEN":
         facts.gh(["issue", "close", str(work.number), "--reason", "completed"], None)
         say(f"Closed #{work.number} as completed")
         changed = True
     else:
         say(f"#{work.number} is already closed.")
-    return deliver(work, facts, say) or changed
+    changed = deliver(work, facts, say) or changed
+    changed = show_status(work.number, facts, say) or changed
+    return unblock(work.number, facts, say) or changed
+
+
+def unblock(number: int, facts: Facts, say: Say = print) -> bool:
+    """Rewrite the status of each open sub-issue that a sub-issue, now done, blocks.
+
+    Returns:
+        Whether anything changed on GitHub.
+    """
+    changed = False
+    for node in (facts.issue(number).get("blocking") or {}).get("nodes") or ():
+        if facts.issue(node["number"]).get("state") == "OPEN":
+            changed = show_status(node["number"], facts, say) or changed
+    return changed
 
 
 def deliver(work: Work, facts: Facts, say: Say = print) -> bool:
@@ -437,6 +566,7 @@ def build_parser() -> argparse.ArgumentParser:
     check_.add_argument("pull", type=int, help="number of the pull request")
     status_ = commands.add_parser("status", help="print a sub-issue's stages")
     status_.add_argument("issue", type=int, help="number of the sub-issue")
+    status_.add_argument("--yes", action="store_true", help="write its status comment")
     find_ = commands.add_parser("find", help="print the sub-issue a merge commit serves")
     find_.add_argument("sha", type=_sha)
     run_ = commands.add_parser("run", help="carry out one after-merge stage")
@@ -457,7 +587,7 @@ def run(args: argparse.Namespace, gh: Gh, runner: Runner) -> int:
     if args.command == "check":
         return 0 if check(args.pull, facts) else 1
     if args.command == "status":
-        status(args.issue, facts)
+        status(args.issue, facts, args.yes)
     elif args.command == "find":
         find(args.sha, facts)
     elif args.command == "run":

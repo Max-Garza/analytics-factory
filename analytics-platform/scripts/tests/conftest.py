@@ -94,6 +94,8 @@ class FakeGitHub:
     sub-issues, and ``fail_at`` fails that issue creation once. ``pulls`` holds pull requests and
     ``runs`` workflow runs, as ``gh`` and the REST API give them; ``add_pull``, ``merge`` and
     ``add_run`` stand for people and GitHub Actions. A closed issue keeps why, as ``stateReason``.
+    Comments are edited and deleted by their REST id with ``gh api``, and an issue lists the issues
+    it blocks as ``blocking``.
     """
 
     def __init__(
@@ -130,6 +132,9 @@ class FakeGitHub:
             return "head\n"
         if words[0] == "api" and len(words) == 2:
             return json.dumps(self._api(words[1]))
+        if words[:2] == ["api", "--method"] and words[2] in ("PATCH", "DELETE"):
+            self.changes.append(words)
+            return self._change_comment(words[2], words[3], body)
         if words[:2] == ["label", "create"]:
             self.labels.add(words[2])
             return ""
@@ -252,15 +257,35 @@ class FakeGitHub:
             and (state == "all" or item["state"] == state.upper())
         ]
 
-    @staticmethod
-    def _view(item: dict) -> dict:
+    def _view(self, item: dict) -> dict:
         blocked = {"nodes": [{"number": n} for n in item.get("blocked", ())]}
+        blocking = [
+            n for n, other in self.issues.items() if item["number"] in other.get("blocked", ())
+        ]
         parent = {"number": item["parent"]} if item.get("parent") else None
         return item | {
             "url": f"https://github.com/o/r/issues/{item['number']}",
             "blockedBy": blocked,
+            "blocking": {"nodes": [{"number": n} for n in blocking]},
             "parent": parent,
         }
+
+    def _change_comment(self, method: str, path: str, body: str | None) -> str:
+        """Edit or delete a comment by its REST id, as ``gh api`` does."""
+        parts = path.split("/")
+        if parts[:5] != ["repos", "{owner}", "{repo}", "issues", "comments"] or len(parts) != 6:
+            raise AssertionError(f"the simulated GitHub does not know: gh api {path}")
+        suffix = f"#issuecomment-{parts[5]}"
+        for issue in self.issues.values():
+            for at, comment in enumerate(issue.get("comments", ())):
+                if comment["url"].endswith(suffix):
+                    if method == "DELETE":
+                        del issue["comments"][at]
+                        return ""
+                    comment |= {"body": json.loads(body or "{}")["body"]}
+                    comment |= {"includesCreatedEdit": True}
+                    return json.dumps(comment)
+        raise subprocess.CalledProcessError(1, ["gh"], stderr=f"no comment {parts[5]}")
 
     def _labels_from(self, words: list[str], flag: str) -> list[str]:
         names = [
