@@ -464,7 +464,8 @@ def create(
     )
     if missing:
         raise RefusedError(missing)
-    todo = plan_approval.steps(posted, posted.review, work_issues({number}, gh), waits)
+    tracks = {slug: task.track for slug, task in registry.tasks.items()}
+    todo = plan_approval.steps(posted, posted.review, work_issues({number}, gh), waits, tracks)
     say(f"Request #{number}, plan {version}:")
     for step in todo:
         say(f"  {describe_step(step)}")
@@ -504,6 +505,9 @@ def carry_out(number: int, version: int, todo: Sequence[Step], gh: Gh, say: Say 
                 words += ["--blocked-by", ",".join(str(n) for n in wanted)]
             url = gh(words, step.body).strip()
             issues[step.item] = int(url.rstrip("/").rsplit("/", 1)[1])
+            # Only now is its number known, for the line that links its pull request.
+            body = plan_approval.numbered(step.body, issues[step.item])
+            gh(["issue", "edit", str(issues[step.item]), "--body-file", "-"], body)
             say(f"Created {url}")
             changed += 1
             continue

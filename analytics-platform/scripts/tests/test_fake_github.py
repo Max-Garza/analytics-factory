@@ -116,6 +116,32 @@ def test_a_closed_issue_keeps_why(fake_github: type) -> None:
     assert second["stateReason"] == "COMPLETED"
 
 
+def test_pull_requests_and_runs_read_back(fake_github: type) -> None:
+    """As ``gh pr`` and the REST API give them, so the work commands can find their evidence."""
+    gh = fake_github()
+    gh.add_pull(7, "Work for #3")
+    gh.add_pull(8, "Other", "CLOSED")
+    gh.merge(7, "abc")
+    gh.add_run("abc", {"publish": "success"})
+
+    listed = json.loads(gh(["pr", "list", "--state", "all", "--json", "number"], None))
+    assert [pull["number"] for pull in listed] == [7, 8]
+    assert json.loads(gh(["pr", "list"], None)) == []
+    viewed = json.loads(gh(["pr", "view", "7", "--json", "state"], None))
+    assert (viewed["state"], viewed["mergeCommit"]) == ("MERGED", {"oid": "abc"})
+    [found] = json.loads(gh(["api", "repos/{owner}/{repo}/commits/abc/pulls"], None))
+    assert (found["number"], found["merge_commit_sha"]) == (7, "abc")
+    runs = "repos/{owner}/{repo}/actions/workflows/work-merged.yml/runs?head_sha="
+    [run] = json.loads(gh(["api", runs + "abc"], None))["workflow_runs"]
+    assert json.loads(gh(["api", runs + "other"], None))["workflow_runs"] == []
+    jobs = json.loads(gh(["api", f"repos/{{owner}}/{{repo}}/actions/runs/{run['id']}/jobs"], None))
+    assert jobs["jobs"][-1]["steps"] == [{"name": "publish", "conclusion": "success"}]
+    with pytest.raises(subprocess.CalledProcessError):
+        gh(["pr", "view", "9", "--json", "state"], None)
+    with pytest.raises(AssertionError, match="does not know"):
+        gh(["api", "repos/{owner}/{repo}/hooks"], None)
+
+
 def test_comments_on_a_sub_issue_read_back_in_order(fake_github: type) -> None:
     """Creation and closing read them to avoid saying the same thing twice."""
     gh = fake_github({"number": 1, "title": "T", "body": "", "state": "OPEN", "labels": []})

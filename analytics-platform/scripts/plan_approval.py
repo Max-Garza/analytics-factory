@@ -12,6 +12,7 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 
 from brief_format import normalize
+from lifecycle import QUESTIONS_HEADING, stages, work_line
 from plan_checks import Review, overlaps
 from plan_comment import APPROVE, SHORT_FINGERPRINT, Comment, Posted, Request, brief_fingerprint
 from plan_format import Plan, WorkItem
@@ -23,6 +24,8 @@ _MARKER = re.compile(r"<!-- request-work: (\d+)/([a-z0-9-]+) ([0-9a-f]{64}) -->"
 # Hidden lines that say a sub-issue was already told something, so a rerun does not repeat it.
 _NOTE = re.compile(r"<!-- request-(?:work-note|closed): [a-z0-9/-]+ -->")
 _MENTION = re.compile(r"@(?=[\w-])")
+# Stands for the sub-issue's number in its body until the issue exists and has one.
+NUMBER_PLACEHOLDER = "<number of this sub-issue>"
 # What creation does with one work item. The table in the design explains each.
 CREATE, LINK, UPDATE, CLOSE, REPORT, DONE = "create", "link", "update", "close", "report", "done"
 # What a run ended in, for its reply on the request.
@@ -226,18 +229,59 @@ def trigger_line(request: Request, posted: Posted, verdict: Verdict, trigger: in
     return f"{this} does not count: {reasons[0]}.{others}"
 
 
-def render(item: WorkItem, posted: Posted, review: Review) -> tuple[str, str]:
+def render(
+    item: WorkItem, posted: Posted, review: Review, track: str, number: int | None = None
+) -> tuple[str, str]:
     """Write the title and body of an item's sub-issue.
 
-    The marker's fingerprint covers the title and what describes the work, not the version or
-    link, so a new version of the plan that leaves the item alone does not change it.
+    The marker's fingerprint covers the title and what describes the work, not the version, link,
+    track or how to link a pull request, so a new version of the plan that leaves the item alone
+    does not change it.
+
+    Args:
+        item: The work item.
+        posted: The approved plan.
+        review: Its order, blockers and flags.
+        track: The track of the item's task, which sets its stages.
+        number: The sub-issue's number, once it has one; until then the ``Work for`` line holds
+            ``NUMBER_PLACEHOLDER``, which ``numbered`` replaces.
     """
     content = _content(item, posted.plan, review)
     fingerprint = hashlib.sha256(normalize(f"{item.title}\n{content}").encode()).hexdigest()
     link = posted.comment.url if posted.comment and posted.comment.url else "on the request"
     head = f"Part of #{posted.stamp.issue}, plan {posted.stamp.version}: {link}"
+    how = _lifecycle(track, bool(posted.plan.questions))
     marker = f"<!-- request-work: {posted.stamp.issue}/{item.id} {fingerprint} -->"
-    return item.title, f"{head}\n\n{content}\n\n{marker}\n"
+    body = f"{head}\n\n{content}\n\n{how}\n\n{marker}\n"
+    return item.title, numbered(body, number) if number is not None else body
+
+
+def _lifecycle(track: str, questions: bool) -> str:
+    """Say what the sub-issue's track is, and how a pull request links to it."""
+    names = stages(track)
+    listed = f"{', '.join(names[:-1])} and {names[-1]}"
+    lines = [
+        f"**Track:** {track.replace('_', ' ')}, so its stages are {listed}.",
+        "",
+        "Link its pull request with this line in the pull request's body, and no closing keyword "
+        "such as `Closes`, so that this sub-issue stays open until its work is verified:",
+        "",
+        "```",
+        f"Work for #{NUMBER_PLACEHOLDER}",
+        "```",
+    ]
+    if questions:
+        lines += [
+            "",
+            f"Answer each question under {QUESTIONS_HEADING} in the pull request's spec section: "
+            "repeat it as a list item, with its answer on the same line or indented below it.",
+        ]
+    return "\n".join(lines)
+
+
+def numbered(body: str, number: int) -> str:
+    """Put a sub-issue's own number in the ``Work for`` line of its body."""
+    return body.replace(f"Work for #{NUMBER_PLACEHOLDER}", work_line(number))
 
 
 def _content(item: WorkItem, plan: Plan, review: Review) -> str:
@@ -258,7 +302,7 @@ def _content(item: WorkItem, plan: Plan, review: Review) -> str:
         lines += ["", "**Definitions**", ""]
         lines += [f"- **{each.term}:** {each.means}" for each in item.definitions]
     if plan.questions:
-        lines += ["", "**Settle before the pull request**", ""]
+        lines += ["", QUESTIONS_HEADING, ""]
         lines += [f"- For the {each.to}: {each.ask}" for each in plan.questions]
     return "\n".join(lines)
 
@@ -314,6 +358,7 @@ def steps(
     review: Review,
     existing: Sequence[SubIssue],
     waits: Mapping[str, tuple[int, ...]],
+    tracks: Mapping[str, str],
 ) -> list[Step]:
     """Work out what to do for each item of an approved plan, and for sub-issues it dropped.
 
@@ -322,6 +367,7 @@ def steps(
         review: Its order, blockers and flags as posted.
         existing: Sub-issues of this request found by their markers.
         waits: Other requests' sub-issues each item waits for.
+        tracks: The track of each task, by its slug.
 
     Returns:
         One step per item in order, then one per open sub-issue no longer planned.
@@ -329,7 +375,9 @@ def steps(
     found = {each.item: each for each in existing if each.request == posted.stamp.issue}
     result = []
     for item in review.order:
-        title, body = render(item, posted, review)
+        issue = found.get(item.id)
+        number = issue.number if issue else None
+        title, body = render(item, posted, review, tracks[item.task], number)
         fingerprint = read_marker(body)[2]
         issue = found.pop(item.id, None)
         blocked = review.blocked_by.get(item.id, ())

@@ -9,6 +9,7 @@ import plans
 import pytest
 import request_issue
 from brief_format import CORE, TYPES
+from lifecycle import read_questions, read_work_for
 from plan_approval import (
     CHANGED,
     CLOSE,
@@ -26,6 +27,7 @@ from plan_approval import (
     describe_links,
     judge,
     link_changes,
+    numbered,
     read_approval,
     read_marker,
     read_notes,
@@ -82,6 +84,7 @@ work:
 questions:
   - {ask: Do returns count?, to: requester}
 """
+TRACKS = {"reports": "ad_hoc", "apps": "persistent", "loads": "persistent"}
 NOTHING = "summary: All there.\nreused:\n  - {name: model:fct_orders, fit: fits, note: Yes.}\n"
 BLOCKED = (
     "summary: No data.\nblockers:\n  - missing: Training.\n    ask: Who holds it?\n"
@@ -294,7 +297,7 @@ def test_a_sub_issue_says_what_to_build(plan_comment_for: Callable[..., str]) ->
     """Its marker ignores the version, but not the work."""
     posted = posted_from(plan_comment_for())
     item = posted.review.order[1]
-    title, body = render(item, posted, posted.review)
+    title, body = render(item, posted, posted.review, "ad_hoc")
 
     assert title == "Second report"
     assert body.startswith("Part of #12, plan 1: https://c/1\n")
@@ -304,16 +307,47 @@ def test_a_sub_issue_says_what_to_build(plan_comment_for: Callable[..., str]) ->
     assert (request, name) == (12, "second")
 
     later = posted_from(plan_comment_for(version=2), "https://c/2")
-    assert read_marker(render(item, later, later.review)[1])[2] == fingerprint
+    assert read_marker(render(item, later, later.review, "ad_hoc")[1])[2] == fingerprint
     renamed = replace(item, title="Another report")
-    assert read_marker(render(renamed, posted, posted.review)[1])[2] != fingerprint
+    assert read_marker(render(renamed, posted, posted.review, "ad_hoc")[1])[2] != fingerprint
     assert read_marker("No marker here") is None
+
+
+def test_a_sub_issue_says_its_track_and_how_to_link_to_it(
+    plan_comment_for: Callable[..., str],
+) -> None:
+    """Neither the track nor its number changes the fingerprint; only the work does."""
+    posted = posted_from(plan_comment_for())
+    item = posted.review.order[1]
+    _, body = render(item, posted, posted.review, "ad_hoc")
+    _, persistent = render(item, posted, posted.review, "persistent", 14)
+
+    assert "**Track:** ad hoc, so its stages are spec, build, check, review and verify." in body
+    assert "spec, build, check, review, publish, verify and monitor." in persistent
+    assert "```\nWork for #<number of this sub-issue>\n```" in body
+    assert "```\nWork for #14\n```" in persistent
+    assert (
+        numbered(body, 14)
+        .replace("ad hoc", "persistent")
+        .replace("check, review and verify", "check, review, publish, verify and monitor")
+        == persistent
+    )
+    assert "no closing keyword such as `Closes`" in body
+    assert "in the pull request's spec section" in body
+    assert read_questions(body) == ("For the requester: Do returns count?",)
+    assert read_marker(persistent)[2] == read_marker(body)[2]
+
+    quiet = posted_from(plan_comment_for(CHAIN.split("questions:")[0]))
+    _, without = render(quiet.review.order[1], quiet, quiet.review, "ad_hoc")
+    assert "spec section" not in without and read_questions(without) == ()
 
 
 def existing(item: str, posted: Posted, **changes: object) -> SubIssue:
     """A sub-issue that matches the item as posted."""
     work = [each for each in posted.review.order if each.id == item]
-    fingerprint = read_marker(render(work[0], posted, posted.review)[1])[2] if work else "0" * 64
+    fingerprint = (
+        read_marker(render(work[0], posted, posted.review, "ad_hoc")[1])[2] if work else "0" * 64
+    )
     return replace(SubIssue(1, 12, item, fingerprint, True, 12), **changes)
 
 
@@ -330,7 +364,7 @@ def test_each_sub_issue_gets_the_right_step(plan_comment_for: Callable[..., str]
         replace(existing("first", posted), request=99, item="other"),
     ]
 
-    result = steps(posted, posted.review, found, {})
+    result = steps(posted, posted.review, found, {}, TRACKS)
 
     assert [(step.item, step.action) for step in result] == [
         ("first", LINK),
@@ -340,7 +374,7 @@ def test_each_sub_issue_gets_the_right_step(plan_comment_for: Callable[..., str]
         ("gone-busy", REPORT),
     ]
     assert result[1].blocked_by == ("first",)
-    fresh = steps(posted, posted.review, [existing("first", posted, open=False)], {})
+    fresh = steps(posted, posted.review, [existing("first", posted, open=False)], {}, TRACKS)
     assert [step.action for step in fresh] == [DONE, CREATE, CREATE]
 
 
@@ -442,6 +476,8 @@ def test_an_approved_plan_becomes_linked_sub_issues(run, approved: Any, capsys) 
         (15, "Third report", 12, [14]),
     ]
     assert "`pay`" not in work[13]["body"] and "Do returns count?" in work[13]["body"]
+    assert [read_work_for(item["body"]) for item in work.values()] == [(13,), (14,), (15,)]
+    assert "**Track:** ad hoc" in work[13]["body"]
     capsys.readouterr()
 
     assert run("12", "--yes", gh=approved) == 0
@@ -490,8 +526,7 @@ def test_work_under_way_is_left_for_a_person(
 ) -> None:
     """A changed item with an open pull request is reported, not edited."""
     assert run("12", "--yes", gh=approved) == 0
-    approved.issues[14]["pulls"] = [99]
-    approved.pulls[99] = "OPEN"
+    approved.add_pull(99, "Work for #14")
     revised = plan_comment_for(
         CHAIN.replace("Second report", "Second report, by month") + "changed: By month.\n", 2
     )
@@ -511,6 +546,27 @@ def test_work_under_way_is_left_for_a_person(
 
     assert run("12", "--yes", gh=approved) == 0
     assert approved.changes == [], "the sub-issue is told once for each version"
+
+
+@pytest.mark.parametrize(
+    ("body", "state"),
+    [("Closes #14", "OPEN"), ("Work for #14", "MERGED"), ("Work for #140", "OPEN")],
+)
+def test_only_an_open_work_for_line_counts_as_work_under_way(
+    run, approved: Any, plan_comment_for: Callable[..., str], body: str, state: str
+) -> None:
+    """A closing keyword alone links nothing, and a merged pull request is no longer open."""
+    assert run("12", "--yes", gh=approved) == 0
+    approved.add_pull(99, body, state)
+    revised = plan_comment_for(
+        CHAIN.replace("Second report", "Second report, by month") + "changed: By month.\n", 2
+    )
+    named = approval(read_comment(revised)[0].fingerprint)
+    approved.issues[12]["comments"] += [said(revised, number=3), said(named, number=4)]
+
+    assert run("12", "--yes", gh=approved) == 0
+
+    assert approved.issues[14]["title"] == "Second report, by month"
 
 
 def test_an_unapproved_plan_creates_nothing(
@@ -797,14 +853,21 @@ def test_work_under_way_is_told_once_per_version(plan_comment_for: Callable[...,
     busy = {"fingerprint": "0" * 64, "open_pull_request": True}
     found = [existing("third", posted, **busy), existing("gone", posted, number=5, **busy)]
 
-    changed, dropped = (step for step in steps(posted, posted.review, found, {}) if step.note)
+    changed, dropped = (
+        step for step in steps(posted, posted.review, found, {}, TRACKS) if step.note
+    )
 
     assert changed.note.startswith("Plan 1 of #12 changes this work")
     assert dropped.note.startswith("Plan 1 of #12 drops this work")
     notes = read_notes([changed.note, "Thanks!"])
     assert notes == ("<!-- request-work-note: 12/plan-1 -->",)
     told = [replace(each, notes=notes) for each in found]
-    assert [step.note for step in steps(posted, posted.review, told, {})] == ["", "", "", ""]
+    assert [step.note for step in steps(posted, posted.review, told, {}, TRACKS)] == [
+        "",
+        "",
+        "",
+        "",
+    ]
 
 
 def closed_request(state: str = "CLOSED", labels: Sequence[str] = ("request",)) -> Request:
@@ -1052,8 +1115,7 @@ def test_closing_previews_then_closes(run, created: Any, capsys) -> None:
 
 def test_closing_leaves_work_under_way(run, created: Any) -> None:
     """A sub-issue with an open pull request stays open and is told."""
-    created.issues[14]["pulls"] = [99]
-    created.pulls[99] = "OPEN"
+    created.add_pull(99, "Work for #14")
 
     assert run_close(run, "12", "--yes", gh=created) == 0
 

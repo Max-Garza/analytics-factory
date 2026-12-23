@@ -202,9 +202,7 @@ class Journey:
 
     def open_pull_request(self, issue: dict) -> None:
         """Someone opens a pull request for a sub-issue."""
-        number = 900 + issue["number"]
-        self.gh.issues[issue["number"]]["pulls"] = [number]
-        self.gh.pulls[number] = "OPEN"
+        self.gh.add_pull(900 + issue["number"], f"Work for #{issue['number']}")
 
     def work(self, number: int) -> list[dict]:
         """The sub-issues of a request, in the order they were created."""
