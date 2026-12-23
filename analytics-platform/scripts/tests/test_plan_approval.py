@@ -23,6 +23,7 @@ from plan_approval import (
     UPDATE,
     SubIssue,
     closing_steps,
+    describe_links,
     judge,
     link_changes,
     read_approval,
@@ -32,6 +33,7 @@ from plan_approval import (
     reply,
     shared_issues,
     steps,
+    trigger_line,
 )
 from plan_checks import Review, check_plan
 from plan_comment import (
@@ -666,23 +668,127 @@ def test_a_reply_says_what_happened_and_is_read_as_nothing(outcome: str) -> None
         "",
     ]
 
-    text = reply(outcome, lines)
+    text = reply(outcome, lines, "Led by @someone <!-- x -->")
 
     assert text.startswith("**")
-    assert "- Request #12, plan 2:\n- first: create a new sub-issue: First report\n" in text
+    assert "\n\nLed by someone &lt;!-- x -->\n\n- Request #12, plan 2:\n" in text
+    assert "- Request #12, plan 2:\n  - first: create a new sub-issue: First report\n" in text
     assert "@" not in text and "stranger is not a code owner" in text
     assert read_approval(text) is None
     assert read_comment(text)[0] is None and "<!--" not in text
     assert "\n- \n" not in text
 
 
-def test_each_outcome_has_its_own_heading() -> None:
-    """A reader knows from the first line whether the approval counted."""
-    headings = {each: reply(each, []).partition("\n")[0] for each in (CHANGED, REFUSED, CLOSED)}
+def test_the_gaps_of_a_vague_brief_sit_under_their_reason() -> None:
+    """The reason is given once, with one nested bullet per gap."""
+    text = reply(REFUSED, ["issue #12 is too vague to plan. Not known:", "  Why: no", "  When: no"])
 
-    assert "done" in headings[CHANGED] and "refused" in headings[REFUSED]
-    assert "Reopening the request reopens none of them" in headings[CLOSED]
-    assert "close it once the requester agrees" in reply(NOTHING_TO_BUILD, [])
+    expected = "- issue #12 is too vague to plan. Not known:\n  - Why: no\n  - When: no\n"
+    assert text.endswith(expected)
+    assert "\n\n\n" not in reply(REFUSED, ["One."], "")
+
+
+@pytest.mark.parametrize("outcome", [CHANGED, UNCHANGED, NOTHING_TO_BUILD, REFUSED, CLOSED])
+def test_each_outcome_has_its_own_heading(outcome: str) -> None:
+    """A reader knows from the first line what happened; whether a comment counted is said apart."""
+    heading = reply(outcome, []).partition("\n")[0]
+    expected = {
+        CHANGED: "done",
+        UNCHANGED: "nothing changed",
+        NOTHING_TO_BUILD: "close it once the requester agrees",
+        REFUSED: "refused",
+        CLOSED: "Reopening the request reopens none of them",
+    }
+
+    assert heading.startswith("**") and expected[outcome] in heading
+    assert "counted" not in heading
+
+
+def test_a_repair_says_which_links_changed() -> None:
+    """Each kind of link is named only when it changed."""
+    assert describe_links(12, (), ()) == "made it a sub-issue of #12"
+    assert describe_links(None, (13, 14), ()) == "now blocked by #13, #14"
+    assert describe_links(None, (), (9,)) == "no longer blocked by #9"
+    assert describe_links(12, (13,), (9,)) == (
+        "made it a sub-issue of #12; now blocked by #13; no longer blocked by #9"
+    )
+
+
+def trigger(number: int) -> str:
+    """The URL GitHub gives the comment with this id."""
+    return f"https://github.com/o/r/issues/12#issuecomment-{number}"
+
+
+def test_judge_keeps_which_approvals_counted(registry: Registry) -> None:
+    """The comment URLs, and why the others did not count."""
+    posted = by_hand("alpha")
+    older = replace(posted, stamp=replace(posted.stamp, version=1), fingerprint="e" * 64)
+    comments = [
+        approve(url=trigger(1)),
+        approve(url=trigger(2), edited=True),
+        approve(url=trigger(3), named="e" * 12),
+    ]
+
+    verdict = judge(request_with(posted.comment, *comments), posted, [older], registry, "alpha")
+
+    assert verdict.counted == (trigger(1),)
+    assert verdict.uncounted == (
+        (trigger(2), "it was edited after it was posted"),
+        (trigger(3), "it approves plan 1, and plan 2 is current"),
+    )
+    assert verdict.notes == tuple(f"{url} does not count: {why}" for url, why in verdict.uncounted)
+
+
+@pytest.mark.parametrize(
+    ("comments", "expected"),
+    [
+        ([approve(url=trigger(5))], "started this run]({url}) counted."),
+        (
+            [approve(url=trigger(5), named="0" * 12)],
+            "]({url}) does not count: it names no plan of this request; plan 2 is current.",
+        ),
+        (
+            [approve(url=trigger(4)), approve(url=trigger(5), named="0" * 12)],
+            "plan 2 is current. Another comment approves plan 2, so the run went on.",
+        ),
+        (
+            [approve(url=trigger(5), body="/approve-plan please")],
+            "]({url}) is not an approval: its first line must hold `/approve-plan` and the 12",
+        ),
+        ([approve(url=trigger(4))], "no longer there, so it was not checked."),
+    ],
+)
+def test_the_triggering_comment_is_said_first(
+    comments: list[Comment], expected: str, registry: Registry
+) -> None:
+    """Counted, not counted (with or without another approval), not an approval, or gone."""
+    posted = by_hand("alpha")
+    request = request_with(posted.comment, *comments)
+    verdict = judge(request, posted, [], registry, "alpha")
+
+    line = trigger_line(request, posted, verdict, 5)
+
+    assert expected.format(url=trigger(5)) in line
+    assert "Another comment" not in line or verdict.refusals == ()
+
+
+def test_a_trigger_before_the_plan_does_not_count(registry: Registry) -> None:
+    """It was about an older version, which may since have been replaced."""
+    posted = by_hand("alpha")
+    request = request_with(approve(url=trigger(5)), posted.comment, approve(url=trigger(6)))
+    verdict = judge(request, posted, [], registry, "alpha")
+
+    assert trigger_line(request, posted, verdict, 5).endswith(
+        "does not count: it was posted before plan 2."
+    )
+
+
+def test_a_trigger_is_not_judged_when_the_plan_is_not(registry: Registry) -> None:
+    """A blocked plan is refused before any approval is read, so there is nothing to say."""
+    posted = by_hand(blocked=True)
+    request = request_with(posted.comment, approve(url=trigger(5)))
+
+    assert trigger_line(request, posted, judge(request, posted, [], registry, "alpha"), 5) == ""
 
 
 def test_work_under_way_is_told_once_per_version(plan_comment_for: Callable[..., str]) -> None:
@@ -789,9 +895,98 @@ def test_a_refusal_is_replied_to_and_still_fails(
     (refused,) = replies(gh)
     assert refused.startswith("**Plan approval: refused.**")
     assert "https://c/2 does not count: stranger is not a code owner of alpha" in refused
-    assert "- #12, plan 1: 'alpha' still needs an approval from alpha-owner" in refused
+    assert "- Plan 1: 'alpha' still needs an approval from alpha-owner" in refused
     assert work_on(gh) == {}
     assert "Refused; nothing was created" in capsys.readouterr().err
+
+
+def test_a_reply_first_says_whether_its_comment_counted(
+    run, plan_comment_for: Callable[..., str], fake_github: type, capsys
+) -> None:
+    """A comment naming no plan, after one that counted; other notes stay in the log."""
+    body = plan_comment_for()
+    named = approval(read_comment(body)[0].fingerprint)
+    counted = said(named, number=2) | {"url": trigger(2)}
+    stray = said("/approve-plan 000000000000", number=3) | {"url": trigger(3)}
+    gh = fake_github(request_issue_data(said(body, number=1), counted, stray))
+
+    assert run("12", "--yes", "--reply", "--trigger", "3", gh=gh) == 0
+
+    (done,) = replies(gh)
+    heading, _, lead = done.split("\n")[:3]
+    assert heading == "**Plan approval: done.** The sub-issues now follow the approved plan."
+    assert lead == (
+        f"[The comment that started this run]({trigger(3)}) does not count: it names no plan of "
+        "this request; plan 1 is current. Another comment approves plan 1, so the run went on."
+    )
+    assert "Note:" not in done
+    assert f"Note: {trigger(3)} does not count" in capsys.readouterr().out
+
+    assert run("12", "--yes", "--reply", "--trigger", "2", gh=gh) == 0
+    again = replies(gh)[-1]
+    assert again.split("\n")[2] == f"[The comment that started this run]({trigger(2)}) counted."
+
+
+def test_without_a_trigger_every_note_is_replied(
+    run, plan_comment_for: Callable[..., str], fake_github: type
+) -> None:
+    """Run by hand, nothing is known about which comment matters."""
+    body = plan_comment_for()
+    named = approval(read_comment(body)[0].fingerprint)
+    stray = said("/approve-plan 000000000000", number=3)
+    gh = fake_github(request_issue_data(said(body, number=1), said(named, number=2), stray))
+
+    assert run("12", "--yes", "--reply", gh=gh) == 0
+
+    (done,) = replies(gh)
+    assert "- Note: https://c/3 does not count" in done and "started this run" not in done
+
+
+def test_a_rerun_keeps_sub_issues_and_says_what_it_repaired(run, approved: Any, capsys) -> None:
+    """Nothing is said to be repaired unless it was, and then which link."""
+    assert run("12", "--yes", gh=approved) == 0
+    capsys.readouterr()
+
+    assert run("12", "--yes", gh=approved) == 0
+    out = capsys.readouterr().out
+    assert "first: keep #13\n" in out and "second: keep #14, blocked by first" in out
+    assert "repair" not in out.lower()
+
+    approved.issues[14]["blocked"] = []
+    approved.issues[15]["parent"] = None
+    assert run("12", "--yes", gh=approved) == 0
+    out = capsys.readouterr().out
+    assert "Repaired the links of #14: now blocked by #13" in out
+    assert "Repaired the links of #15: made it a sub-issue of #12" in out
+
+
+def test_a_closed_sub_issue_is_left_as_it_is(run, approved: Any, capsys) -> None:
+    """It says so once."""
+    assert run("12", "--yes", gh=approved) == 0
+    approved.issues[15]["state"] = "CLOSED"
+    capsys.readouterr()
+
+    assert run("12", "--yes", gh=approved) == 0
+    assert "third: leave #15 as it is: it is closed\n" in capsys.readouterr().out
+
+
+def test_a_vague_request_replies_with_its_gaps_nested(
+    run, plan_comment_for: Callable[..., str], fake_github: type
+) -> None:
+    """One reason, the gaps under it, and no line starting with the issue number."""
+    vague = BODY.replace("## Business area\n- alpha", "## Business area\nUnknown: not sure")
+    body = plan_comment_for(body=vague)
+    named = approval(read_comment(body)[0].fingerprint)
+    data = request_issue_data(said(body, number=1), said(named, number=2)) | {"body": vague}
+    gh = fake_github(data)
+
+    assert run("12", "--yes", "--reply", gh=gh) == 1
+
+    (refused,) = replies(gh)
+    items = [line for line in refused.split("\n") if line.lstrip().startswith("- ")]
+    assert items[0].startswith("- issue #12 is too vague to plan.")
+    assert items[1:] and all(line.startswith("  - ") for line in items[1:])
+    assert not any(line.lstrip("- ").startswith("#12") for line in items)
 
 
 def test_a_refusal_that_cannot_be_replied_to_still_says_why(run, fake_github: type, capsys) -> None:

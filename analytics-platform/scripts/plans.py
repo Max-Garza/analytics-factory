@@ -57,11 +57,21 @@ class Report:
     def __init__(self) -> None:
         """Start with nothing said."""
         self.lines: list[str] = []
+        self.lead = ""
 
     def __call__(self, line: str) -> None:
         """Print one line and keep it."""
         print(line)
         self.lines.append(line)
+
+    def aside(self, line: str) -> None:
+        """Print one line for the run's log only, and keep it out of the reply."""
+        print(line)
+
+    def first(self, line: str) -> None:
+        """Print the sentence the reply opens with, after its heading."""
+        print(line)
+        self.lead = line
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -88,6 +98,12 @@ def build_parser() -> argparse.ArgumentParser:
     create.add_argument("--yes", action="store_true", help="create them on GitHub")
     create.add_argument(
         "--reply", action="store_true", help="with --yes, say on the request what was done"
+    )
+    create.add_argument(
+        "--trigger",
+        type=int,
+        metavar="ID",
+        help="id of the comment that started the run, to say whether it counted",
     )
     close = commands.add_parser(
         "close",
@@ -306,27 +322,59 @@ def publish(
     print("The comment is public and mentions the people named in it.")
 
 
-def approved_plan(request: Request, registry: Registry, say: Say = print) -> Posted:
-    """Return a request's current plan if it is approved, and say which approvals did not count.
+def judged_plan(
+    request: Request, registry: Registry, say: Say = print
+) -> tuple[Posted, plan_approval.Verdict]:
+    """Return a request's current plan and the verdict on its approvals, without acting on it.
 
     Raises:
-        RefusedError: If the request cannot be planned, has no plan, or the plan is not approved.
+        RefusedError: If the request cannot be planned or has no plan. Reasons name no issue
+            number, as they are replied on that issue.
     """
     if refusals := plan_comment.refusals(request, registry):
-        raise RefusedError([f"#{request.number}: {reason}" for reason in refusals])
+        raise RefusedError(refusals)
     readable, _, notes = plan_comment.posted_plans(request.comments)
     for note in notes:
         say(f"Note: {note}")
     if not readable:
-        raise RefusedError([f"#{request.number} has no plan to approve"])
+        raise RefusedError([f"issue #{request.number} has no plan to approve"])
     posted = readable[-1]
     main = parse_brief(read_brief(request.body))[0].domains()[0]
-    verdict = plan_approval.judge(request, posted, readable[:-1], registry, main)
+    return posted, plan_approval.judge(request, posted, readable[:-1], registry, main)
+
+
+def approved_plan(
+    request: Request,
+    registry: Registry,
+    say: Say = print,
+    trigger: int | None = None,
+    aside: Say | None = None,
+    lead: Say | None = None,
+) -> Posted:
+    """Return a request's current plan if it is approved, and say which approvals did not count.
+
+    Args:
+        request: The request issue with its comments.
+        registry: Parsed registries, which name the code owners.
+        say: Prints one line of what it decides.
+        trigger: The comment that started the run. When given, what became of it is said first,
+            through ``lead``, and the other approvals that did not count only through ``aside``.
+        aside: Prints a line for the log only. Defaults to ``say``.
+        lead: Prints the opening sentence. Defaults to ``say``.
+
+    Raises:
+        RefusedError: If the request cannot be planned, has no plan, or the plan is not approved.
+    """
+    posted, verdict = judged_plan(request, registry, say)
+    noted = say
+    if trigger is not None:
+        if line := plan_approval.trigger_line(request, posted, verdict, trigger):
+            (lead or say)(line)
+        noted = aside or say
     for note in verdict.notes:
-        say(f"Note: {note}")
+        noted(f"Note: {note}")
     if verdict.refusals:
-        reasons = [f"#{request.number}, plan {posted.stamp.version}: {r}" for r in verdict.refusals]
-        raise RefusedError(reasons)
+        raise RefusedError([f"Plan {posted.stamp.version}: {r}" for r in verdict.refusals])
     return posted
 
 
@@ -358,10 +406,10 @@ def describe_step(step: Step) -> str:
     after = f", blocked by {', '.join(waits)}" if waits else ""
     text = {
         CREATE: f"create {where}: {step.title}{after}",
-        LINK: f"keep {where}, and repair its links{after}",
+        LINK: f"keep {where}{after}",
         UPDATE: f"update {where} to this version{after}",
         CLOSE: f"close {where} as not planned: this version drops it",
-    }.get(step.action, f"leave {where}: {step.reason}")
+    }.get(step.action, f"leave {where} as it is: {step.reason}")
     return f"{step.item}: {text}"
 
 
@@ -373,6 +421,9 @@ def create(
     gh: Gh,
     git: Git,
     say: Say = print,
+    trigger: int | None = None,
+    aside: Say | None = None,
+    lead: Say | None = None,
 ) -> str:
     """Show the sub-issues an approved plan needs, or create and link them.
 
@@ -384,6 +435,9 @@ def create(
         gh: Runs one ``gh`` command.
         git: Runs one git command.
         say: Prints one line of what it decides.
+        trigger: The id of the comment that started the run, if a workflow started it.
+        aside: Prints a line for the log only; see ``approved_plan``.
+        lead: Prints the sentence about the triggering comment; see ``approved_plan``.
 
     Returns:
         What it ended in: ``CHANGED``, ``UNCHANGED`` or ``NOTHING_TO_BUILD``.
@@ -393,7 +447,7 @@ def create(
             work of another request that has no sub-issue yet.
     """
     request = fetch_request(number, gh)
-    posted = approved_plan(request, registry, say)
+    posted = approved_plan(request, registry, say, trigger, aside, lead)
     version = posted.stamp.version
     if not posted.plan.work:
         say(f"Plan {version} is approved and has nothing to build: the request is met as it is.")
@@ -475,7 +529,8 @@ def carry_out(number: int, version: int, todo: Sequence[Step], gh: Gh, say: Say 
             words += ["--remove-blocked-by", ",".join(map(str, remove))] if remove else []
             if len(words) > 3:
                 gh(words, None)
-                say(f"Linked #{name}")
+                fixed = plan_approval.describe_links(number if parent else None, add, remove)
+                say(f"Repaired the links of #{name}: {fixed}")
                 changed += 1
         if step.action == REPORT:
             told = ""
@@ -528,9 +583,10 @@ def close(number: int, apply: bool, gh: Gh, say: Say = print) -> bool:
     return True
 
 
-def post_reply(number: int, outcome: str, lines: Sequence[str], gh: Gh) -> None:
+def post_reply(number: int, outcome: str, lines: Sequence[str], gh: Gh, lead: str = "") -> None:
     """Post a reply on the request saying what a run did, or why it refused."""
-    gh(["issue", "comment", str(number), "--body-file", "-"], plan_approval.reply(outcome, lines))
+    text = plan_approval.reply(outcome, lines, lead)
+    gh(["issue", "comment", str(number), "--body-file", "-"], text)
     print(f"Replied on #{number}")
 
 
@@ -588,16 +644,28 @@ def run_and_reply(
         if args.command == "close":
             outcome = CLOSED if close(args.issue, args.yes, gh, report) else ""
         else:
-            outcome = create(args.issue, root, registry, args.yes, gh, git, report)
+            outcome = create(
+                args.issue,
+                root,
+                registry,
+                args.yes,
+                gh,
+                git,
+                report,
+                args.trigger,
+                report.aside,
+                report.first,
+            )
     except RefusedError as refused:
         if reply:
             try:
-                post_reply(args.issue, REFUSED, [*report.lines, *refused.reasons], gh)
+                lines = [*report.lines, *refused.reasons]
+                post_reply(args.issue, REFUSED, lines, gh, report.lead)
             except subprocess.CalledProcessError as error:
                 print(f"The reply could not be posted: {(error.stderr or '').strip()}")
         raise
     if reply and outcome:
-        post_reply(args.issue, outcome, report.lines, gh)
+        post_reply(args.issue, outcome, report.lines, gh, report.lead)
     return 0
 
 

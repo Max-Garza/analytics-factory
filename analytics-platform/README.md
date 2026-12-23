@@ -193,7 +193,10 @@ a blocked plan cannot be approved.
 
 With `--reply`, as the workflow runs it, it also comments on the request: which sub-issues it created,
 updated, closed or left, that there is nothing to build, or why the approval was refused. A refused run
-still fails. The comment mentions nobody, and no later run reads it as an approval or a plan.
+still fails. The comment mentions nobody, and no later run reads it as an approval or a plan. The
+workflow also passes `--trigger` with the id of the comment that started it, so the reply opens by
+saying whether that comment counted, and why not. Notes about other approvals that did not count then
+stay in the run's log.
 
 Each piece of work becomes a sub-issue labeled `request-work`, blocked by the sub-issues of the work it
 waits for. Creation checks the plan against what exists first and refuses if it no longer fits. Run

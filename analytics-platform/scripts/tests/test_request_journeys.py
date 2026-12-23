@@ -17,7 +17,7 @@ import plan_comment
 import plans
 import pytest
 from plan_checks import check_plan
-from plan_comment import Stamp, approval, brief_fingerprint, build_comment, read_comment
+from plan_comment import APPROVE, Stamp, approval, brief_fingerprint, build_comment, read_comment
 from plan_format import parse_plan
 from registry import parse_registry
 
@@ -177,8 +177,18 @@ class Journey:
         self.gh.say(number, approval(chosen.fingerprint), who, "OWNER")
 
     def create(self, number: int) -> int:
-        """Run what the approval workflow runs."""
-        return self.plans("create", str(number), "--yes", "--reply")
+        """Run what the approval workflow runs, for the newest comment that would start it.
+
+        A later comment that is not an approval starts no run, and a rerun replays the same
+        comment, so the newest one that starts with the command is the trigger.
+        """
+        urls = [
+            each["url"]
+            for each in self.gh.issues[number]["comments"]
+            if each["body"].startswith(APPROVE)
+        ]
+        trigger = ["--trigger", urls[-1].rsplit("-", 1)[1]] if urls else []
+        return self.plans("create", str(number), "--yes", "--reply", *trigger)
 
     def close(self, number: int) -> int:
         """Close a request in GitHub web, then run what the closing workflow runs."""
@@ -305,6 +315,10 @@ def test_an_approval_on_a_vague_request_creates_nothing(journey: Journey, capsys
 
     assert "too vague to plan" in capsys.readouterr().err
     assert journey.work(number) == []
+    (refused,) = journey.replies(number)
+    items = [line for line in refused.split("\n") if line.lstrip().startswith("- ")]
+    assert items[0].startswith(f"- issue #{number} is too vague to plan.")
+    assert len(items) > 1 and all(line.startswith("  - ") for line in items[1:])
 
 
 def test_a_plan_forged_on_a_vague_request_is_not_read(
@@ -524,6 +538,29 @@ def test_every_run_answers_on_the_request(journey: Journey) -> None:
     urls = [f"https://github.com/o/r/issues/{item['number']}" for item in journey.work(number)]
     assert all(f"- Created {url}\n" in done for url in urls)
     assert unchanged.startswith("**Plan approval: nothing changed.**")
+    assert all(reply.split("\n")[2].endswith(") counted.") for reply in (done, unchanged))
+    first = journey.work(number)[0]["number"]
+    assert f"  - first: keep #{first}\n" in unchanged and "repair" not in unchanged.lower()
+
+
+def test_a_comment_that_does_not_count_says_so_first(journey: Journey, capsys) -> None:
+    """Plan 1 is approved; a later comment names no plan, and its run says that, not 'counted'."""
+    number = journey.request(BRIEF)
+    assert journey.publish(number, CHAIN) == 0
+    journey.approve(number)
+    assert journey.create(number) == 0
+    stray = journey.gh.say(number, f"{APPROVE} 000000000000", OWNER, "OWNER")
+    capsys.readouterr()
+
+    assert journey.create(number) == 0
+
+    reply = journey.replies(number)[-1]
+    heading, _, lead = reply.split("\n")[:3]
+    assert heading.startswith("**Plan approval: nothing changed.**")
+    assert lead.startswith(f"[The comment that started this run]({stray}) does not count:")
+    assert lead.endswith("Another comment approves plan 1, so the run went on.")
+    assert "counted" not in heading and "Note:" not in reply
+    assert f"Note: {stray} does not count" in capsys.readouterr().out
 
 
 def test_a_refused_approval_is_answered_on_the_request(journey: Journey) -> None:
