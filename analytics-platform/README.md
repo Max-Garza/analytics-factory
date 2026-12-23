@@ -46,9 +46,10 @@ claude plugin install platform@analytics-monorepo --scope local
 | `/platform:task-sync` | Finds where a task breaks its changed source documents and fixes it |
 | `/platform:request-interview` | Interviews a business user and writes a request brief |
 | `/platform:request-plan` | Plans the work a request needs and posts the plan |
+| `/platform:work-build` | Builds one sub-issue into a pull request ready for review |
 
 Claude may use the two edit skills on its own, for example when a request contradicts the
-documentation, and asks before changing it. Only you can start a delete, sync or planning skill.
+documentation, and asks before changing it. Only you can start a delete, sync, planning or build skill.
 
 A sync skill ends in a pull request, which it opens only after you approve its text. That needs
 the [`gh`](https://cli.github.com) CLI, signed in; without it, the skill gives the steps to do
@@ -294,6 +295,22 @@ sub-issue made before status comments, preview the comment with `status 14` and 
 ```sh
 uv run python analytics-platform/scripts/work.py status 14 --yes
 ```
+
+### Building a sub-issue
+
+[`/platform:work-build 14`](claude-plugins/platform/skills/work-build/SKILL.md) takes sub-issue 14 to
+a pull request ready for review. It reads the stage from `work.py status` and refuses while a blocker
+is not done. It opens a draft pull request with the `Work for` line, or continues the open one, and
+answers each open question in the `Spec` section. Answers come from the plan, the catalog, you, or a
+reply by the request's author or someone with a role on the repository. When nothing settles a
+definition, a business rule or access to data, it asks on the sub-issue once you agree, and stops. An
+answer that changes what the item adds, changes or reads needs a new version of the plan. It builds
+following the task folder's `README.md`, runs `scripts/check.py` and marks the pull request ready.
+
+It never approves or merges a pull request or closes an issue: people review and merge.
+[`.claude/settings.json`](../.claude/settings.json) also denies the `gh pr` and `gh api` commands that
+merge or approve, as a guard. A request body read from a file, or another client, is not covered:
+branch protection is the real gate.
 
 The demo has no production environment, so publish builds and publishes on the runner with generated
 data, and no task defines a verify or monitor check yet: those stages pass and say so, in the result
