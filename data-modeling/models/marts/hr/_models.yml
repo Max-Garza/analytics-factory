@@ -382,6 +382,39 @@ models:
       - name: change_reason
         description: hire, promotion, manager_change or reorganization.
 
+  - name: fct_promotion_wait
+    description: >
+      One row per employment record, with the date its wait for a promotion started. A change of
+      manager or a reorganization is not a promotion. Someone who returns has a record for each
+      employment, and each waits from its own hire date.
+    config:
+      group: hr
+      meta:
+        primary_domain: hr
+    columns:
+      - name: employee_id
+        description: Employment record.
+        config:
+          meta:
+            sensitivity: [personal]
+        data_tests:
+          - unique
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('dim_employee')
+                field: employee_id
+      - name: last_promotion_date
+        description: >
+          Effective date of the latest job change whose reason is promotion; empty if never
+          promoted.
+      - name: wait_start_date
+        description: >
+          When the wait for a promotion started: the last promotion date, or the hire date for
+          someone never promoted.
+        data_tests:
+          - not_null
+
   - name: fct_compensation
     description: >
       One row per salary of an employment record. Sensitive: published files have no access
