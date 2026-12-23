@@ -2,15 +2,16 @@
 
 Usage: ``uv run python analytics-platform/scripts/plans.py <command>``
 
-``publish`` and ``create`` only show what they would do unless ``--yes`` is given. They and
-``show <issue>`` need the ``gh`` CLI, signed in; everything else works offline.
+``publish``, ``create`` and ``close`` only show what they would do unless ``--yes`` is given. They
+and ``show <issue>`` need the ``gh`` CLI, signed in; everything else works offline. With
+``--reply``, ``create`` and ``close`` also say on the request what they did, as the workflows ask.
 """
 
 import argparse
 import json
 import subprocess
 import sys
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
 
 import catalog as catalogs
@@ -21,7 +22,19 @@ from brief_format import parse_brief
 from briefs import read_registry
 from catalog import Catalog
 from operations import RefusedError
-from plan_approval import CLOSE, CREATE, LINK, REPORT, UPDATE, Step, SubIssue
+from plan_approval import (
+    CHANGED,
+    CLOSE,
+    CLOSED,
+    CREATE,
+    LINK,
+    NOTHING_TO_BUILD,
+    REFUSED,
+    REPORT,
+    UNCHANGED,
+    UPDATE,
+    Step,
+)
 from plan_checks import Review, check_plan, overlaps
 from plan_comment import Posted, Request, Stamp
 from plan_comparison import Checked, compare_plans
@@ -30,10 +43,25 @@ from protect_main import Gh, run_gh
 from registry import Registry
 from repository import Git, read_snapshot, run_git
 from request_issue import LABEL, LABELS, WORK_LABEL, list_gaps, read_brief
+from sub_issues import work_issues
 
-_LINK_FIELDS = "parent,blockedBy,closedByPullRequestsReferences"
 # What an expected result says when the request must not be planned at all.
 _REFUSED = "refused:"
+# Prints one line of what a command decided.
+Say = Callable[[str], None]
+
+
+class Report:
+    """Prints what a command decides, and keeps the lines for a reply on the request."""
+
+    def __init__(self) -> None:
+        """Start with nothing said."""
+        self.lines: list[str] = []
+
+    def __call__(self, line: str) -> None:
+        """Print one line and keep it."""
+        print(line)
+        self.lines.append(line)
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -58,6 +86,18 @@ def build_parser() -> argparse.ArgumentParser:
     )
     create.add_argument("issue", type=int, help="number of the request issue")
     create.add_argument("--yes", action="store_true", help="create them on GitHub")
+    create.add_argument(
+        "--reply", action="store_true", help="with --yes, say on the request what was done"
+    )
+    close = commands.add_parser(
+        "close",
+        help="close the open sub-issues of a closed request; shows them only, without --yes",
+    )
+    close.add_argument("issue", type=int, help="number of the request issue")
+    close.add_argument("--yes", action="store_true", help="close them on GitHub")
+    close.add_argument(
+        "--reply", action="store_true", help="with --yes, say on the request what was done"
+    )
     compare = commands.add_parser("compare", help="compare plans with an expected one")
     compare.add_argument("expected", type=Path, metavar="EXPECTED")
     compare.add_argument("files", nargs="*", type=Path, metavar="FILE")
@@ -234,7 +274,8 @@ def publish(
     request, others = fetch(number, gh)
     problems = plan_comment.refusals(request, registry)
     problems += plan_comment.overlap_problems(plan, others)
-    current, count, _ = plan_comment.current_plan(request.comments)
+    readable, count, _ = plan_comment.posted_plans(request.comments)
+    current = readable[-1] if readable else None
     brief = plan_comment.brief_fingerprint(request.body)
     if current and plan_comment.same_plan(plan, current.plan) and current.stamp.brief == brief:
         problems.append(f"plan {current.stamp.version} on the issue already says the same")
@@ -245,7 +286,8 @@ def publish(
     waiting = checkout_problems(root, gh, git)
     if apply and waiting:
         raise RefusedError(waiting)
-    stamp = Stamp(count + 1, number, brief, git(["rev-parse", "HEAD"], root).strip())
+    version = plan_comment.next_version(readable, count)
+    stamp = Stamp(version, number, brief, git(["rev-parse", "HEAD"], root).strip())
     domains = parse_brief(read_brief(request.body))[0].domains()
     owners = plan_comment.reviewers(plan, domains, registry)
     comment = plan_comment.build_comment(plan, review, stamp, owners)
@@ -264,8 +306,8 @@ def publish(
     print("The comment is public and mentions the people named in it.")
 
 
-def approved_plan(request: Request, registry: Registry) -> Posted:
-    """Return a request's current plan if it is approved.
+def approved_plan(request: Request, registry: Registry, say: Say = print) -> Posted:
+    """Return a request's current plan if it is approved, and say which approvals did not count.
 
     Raises:
         RefusedError: If the request cannot be planned, has no plan, or the plan is not approved.
@@ -274,45 +316,18 @@ def approved_plan(request: Request, registry: Registry) -> Posted:
         raise RefusedError([f"#{request.number}: {reason}" for reason in refusals])
     readable, _, notes = plan_comment.posted_plans(request.comments)
     for note in notes:
-        print(f"Note: {note}")
+        say(f"Note: {note}")
     if not readable:
         raise RefusedError([f"#{request.number} has no plan to approve"])
     posted = readable[-1]
     main = parse_brief(read_brief(request.body))[0].domains()[0]
     verdict = plan_approval.judge(request, posted, readable[:-1], registry, main)
     for note in verdict.notes:
-        print(f"Note: {note}")
+        say(f"Note: {note}")
     if verdict.refusals:
         reasons = [f"#{request.number}, plan {posted.stamp.version}: {r}" for r in verdict.refusals]
         raise RefusedError(reasons)
     return posted
-
-
-def work_issues(requests: set[int], gh: Gh) -> list[SubIssue]:
-    """Find the sub-issues of some requests, open or closed, by their markers.
-
-    Searching by label instead of the parent's sub-issues also finds one that a stopped run created
-    but never linked.
-    """
-    query = ["issue", "list", "--label", WORK_LABEL, "--state", "all", "--limit", "1000"]
-    found = []
-    for data in json.loads(gh([*query, "--json", "number,body,state"], None)):
-        marker = plan_approval.read_marker(data["body"])
-        if not marker or marker[0] not in requests:
-            continue
-        number = str(data["number"])
-        links = json.loads(gh(["issue", "view", number, "--json", _LINK_FIELDS], None))
-        pulls = [str(each["number"]) for each in links.get("closedByPullRequestsReferences") or ()]
-        open_pull = any(
-            json.loads(gh(["pr", "view", pull, "--json", "state"], None))["state"] == "OPEN"
-            for pull in pulls
-        )
-        parent = (links.get("parent") or {}).get("number")
-        blocked = tuple(each["number"] for each in (links.get("blockedBy") or {}).get("nodes", ()))
-        found.append(
-            SubIssue(data["number"], *marker, data["state"] == "OPEN", parent, blocked, open_pull)
-        )
-    return found
 
 
 def delivered_by_others(plan: Plan, registry: Registry, gh: Gh) -> dict[str, int]:
@@ -350,7 +365,15 @@ def describe_step(step: Step) -> str:
     return f"{step.item}: {text}"
 
 
-def create(number: int, root: Path, registry: Registry, apply: bool, gh: Gh, git: Git) -> None:
+def create(
+    number: int,
+    root: Path,
+    registry: Registry,
+    apply: bool,
+    gh: Gh,
+    git: Git,
+    say: Say = print,
+) -> str:
     """Show the sub-issues an approved plan needs, or create and link them.
 
     Args:
@@ -360,48 +383,56 @@ def create(number: int, root: Path, registry: Registry, apply: bool, gh: Gh, git
         apply: Change GitHub; otherwise only print what would change.
         gh: Runs one ``gh`` command.
         git: Runs one git command.
+        say: Prints one line of what it decides.
+
+    Returns:
+        What it ended in: ``CHANGED``, ``UNCHANGED`` or ``NOTHING_TO_BUILD``.
 
     Raises:
         RefusedError: If the plan is not approved, no longer matches the catalog, or relies on
             work of another request that has no sub-issue yet.
     """
     request = fetch_request(number, gh)
-    posted = approved_plan(request, registry)
+    posted = approved_plan(request, registry, say)
     version = posted.stamp.version
     if not posted.plan.work:
-        print(f"Plan {version} is approved and has nothing to build: the request is met as it is.")
-        print("Nothing was created. Close the request once the requester agrees.")
-        return
+        say(f"Plan {version} is approved and has nothing to build: the request is met as it is.")
+        say("Nothing was created. Close the request once the requester agrees.")
+        return NOTHING_TO_BUILD
     review = check_plan(posted.plan, read_catalog(root, registry, git), registry)
     if review.problems:
         reasons = [f"plan {version} no longer fits what exists: {p}" for p in review.problems]
         raise RefusedError([*reasons, "post a new version of the plan"])
     if [item.id for item in review.order] != [item.id for item in posted.review.order]:
-        print(f"Note: the order would now differ; the approved order of plan {version} is used.")
+        say(f"Note: the order would now differ; the approved order of plan {version} is used.")
     waits, missing = plan_approval.shared_issues(
         posted.plan, delivered_by_others(posted.plan, registry, gh)
     )
     if missing:
         raise RefusedError(missing)
     todo = plan_approval.steps(posted, posted.review, work_issues({number}, gh), waits)
-    print(f"Request #{number}, plan {version}:")
+    say(f"Request #{number}, plan {version}:")
     for step in todo:
-        print(f"  {describe_step(step)}")
+        say(f"  {describe_step(step)}")
     changes = [step for step in todo if step.action in (CREATE, LINK, UPDATE, CLOSE)]
     if not apply:
         print("Preview only: nothing was changed. Run again with --yes to change GitHub.")
-        return
+        return UNCHANGED
     if waiting := checkout_problems(root, gh, git):
         raise RefusedError(waiting)
     if CREATE in {step.action for step in changes} and "--parent" not in gh(
         ["issue", "create", "--help"], None
     ):
         raise RefusedError(["this gh is too old to create sub-issues: install 2.108.0 or later"])
-    carry_out(number, version, todo, gh)
+    return CHANGED if carry_out(number, version, todo, gh, say) else UNCHANGED
 
 
-def carry_out(number: int, version: int, todo: Sequence[Step], gh: Gh) -> None:
-    """Make the changes the steps describe, in order, so blockers exist before what waits."""
+def carry_out(number: int, version: int, todo: Sequence[Step], gh: Gh, say: Say = print) -> bool:
+    """Make the changes the steps describe, in order, so blockers exist before what waits.
+
+    Returns:
+        Whether anything changed on GitHub.
+    """
     description, color = LABELS[WORK_LABEL]
     labelled = False
     issues: dict[str, int] = {}
@@ -419,7 +450,7 @@ def carry_out(number: int, version: int, todo: Sequence[Step], gh: Gh) -> None:
                 words += ["--blocked-by", ",".join(str(n) for n in wanted)]
             url = gh(words, step.body).strip()
             issues[step.item] = int(url.rstrip("/").rsplit("/", 1)[1])
-            print(f"Created {url}")
+            say(f"Created {url}")
             changed += 1
             continue
         if step.issue is None:
@@ -429,12 +460,12 @@ def carry_out(number: int, version: int, todo: Sequence[Step], gh: Gh) -> None:
         if step.action == CLOSE:
             note = f"Plan {version} no longer has this work."
             gh(["issue", "close", name, "--reason", "not planned", "--comment", note], None)
-            print(f"Closed #{name}")
+            say(f"Closed #{name}")
             changed += 1
         if step.action == UPDATE:
             gh(["issue", "edit", name, "--title", step.title, "--body-file", "-"], step.body)
             gh(["issue", "comment", name, "--body", f"Updated for plan {version}."], None)
-            print(f"Updated #{name}")
+            say(f"Updated #{name}")
             changed += 1
         if step.action in (LINK, UPDATE):
             parent, add, remove = plan_approval.link_changes(step.issue, number, wanted)
@@ -444,12 +475,63 @@ def carry_out(number: int, version: int, todo: Sequence[Step], gh: Gh) -> None:
             words += ["--remove-blocked-by", ",".join(map(str, remove))] if remove else []
             if len(words) > 3:
                 gh(words, None)
-                print(f"Linked #{name}")
+                say(f"Linked #{name}")
                 changed += 1
         if step.action == REPORT:
-            print(f"For a person: #{name} {step.reason}")
+            told = ""
+            if step.note:
+                gh(["issue", "comment", name, "--body-file", "-"], step.note)
+                told = "; it was told in a comment"
+                changed += 1
+            say(f"For a person: #{name} {step.reason}{told}")
     if not changed:
-        print("Nothing to change: every sub-issue exists with its links.")
+        say("Nothing to change: every sub-issue exists with its links.")
+    return bool(changed)
+
+
+def close(number: int, apply: bool, gh: Gh, say: Say = print) -> bool:
+    """Show what closing a request does to its open sub-issues, or do it.
+
+    Args:
+        number: The request issue, which must be closed.
+        apply: Change GitHub; otherwise only print what would change.
+        gh: Runs one ``gh`` command.
+        say: Prints one line of what it decides.
+
+    Returns:
+        Whether there was anything to do.
+
+    Raises:
+        RefusedError: If the issue is open or not a request.
+    """
+    request = fetch_request(number, gh)
+    refusals, todo = plan_approval.closing_steps(request, work_issues({number}, gh))
+    if refusals:
+        raise RefusedError(refusals)
+    if not todo:
+        print(f"Request #{number} has no open sub-issue left to close.")
+        return False
+    if not apply:
+        for step in todo:
+            done = "close as not planned" if step.action == CLOSE else "leave open, and tell it"
+            print(f"#{step.issue.number} {step.item}: {done}")
+        print("Preview only: nothing was changed. Run again with --yes to change GitHub.")
+        return True
+    for step in todo:
+        name = str(step.issue.number)
+        if step.action == CLOSE:
+            gh(["issue", "close", name, "--reason", "not planned", "--comment", step.note], None)
+            say(f"Closed #{name} as not planned")
+        else:
+            gh(["issue", "comment", name, "--body-file", "-"], step.note)
+            say(f"Left #{name} open, as a pull request for it is open; it was told in a comment")
+    return True
+
+
+def post_reply(number: int, outcome: str, lines: Sequence[str], gh: Gh) -> None:
+    """Post a reply on the request saying what a run did, or why it refused."""
+    gh(["issue", "comment", str(number), "--body-file", "-"], plan_approval.reply(outcome, lines))
+    print(f"Replied on #{number}")
 
 
 def compare(
@@ -492,6 +574,33 @@ def compare(
     return passed
 
 
+def run_and_reply(
+    args: argparse.Namespace, root: Path, registry: Registry, gh: Gh, git: Git
+) -> int:
+    """Run ``create`` or ``close``, then, if asked, reply on the request with what it said.
+
+    A refusal is replied to as well, and still raised, so the run fails. If the reply to a refusal
+    cannot be posted, that is printed and the refusal is what counts.
+    """
+    reply = args.reply and args.yes
+    report = Report()
+    try:
+        if args.command == "close":
+            outcome = CLOSED if close(args.issue, args.yes, gh, report) else ""
+        else:
+            outcome = create(args.issue, root, registry, args.yes, gh, git, report)
+    except RefusedError as refused:
+        if reply:
+            try:
+                post_reply(args.issue, REFUSED, [*report.lines, *refused.reasons], gh)
+            except subprocess.CalledProcessError as error:
+                print(f"The reply could not be posted: {(error.stderr or '').strip()}")
+        raise
+    if reply and outcome:
+        post_reply(args.issue, outcome, report.lines, gh)
+    return 0
+
+
 def run(args: argparse.Namespace, gh: Gh, git: Git) -> int:
     """Run one parsed command and return its exit code."""
     root = args.root or find_repo_root(Path(__file__))
@@ -499,9 +608,8 @@ def run(args: argparse.Namespace, gh: Gh, git: Git) -> int:
     if args.command == "publish":
         publish(args.issue, args.file, root, registry, args.yes, gh, git)
         return 0
-    if args.command == "create":
-        create(args.issue, root, registry, args.yes, gh, git)
-        return 0
+    if args.command in ("create", "close"):
+        return run_and_reply(args, root, registry, gh, git)
     if args.command == "show":
         if args.brief:
             text = read_text(args.brief)
@@ -539,6 +647,7 @@ def main(argv: Sequence[str] | None = None, gh: Gh = run_gh, git: Git = run_git)
         title = {
             "publish": "Refused; nothing was posted:",
             "create": "Refused; nothing was created:",
+            "close": "Refused; nothing was closed:",
         }.get(args.command, "Refused:")
         print(title, *refused.reasons, sep="\n  ", file=sys.stderr)
     except subprocess.CalledProcessError as error:

@@ -141,6 +141,31 @@ These are the first steps of a planned "analytics factory". Building the work an
 result are not automated yet. Its [limitations](analytics-platform/docs/limitations.md) say what a
 real one would still have to solve.
 
+### Trying it in your own copy
+
+The workflows act on your copy's own issues, so a fork or a copy made with **Use this template**
+needs a few things first. Without them, issues cannot be created or every approval is refused.
+
+1. Turn on **Issues** under **Settings**, **General**, **Features**, if it is off. A fork starts
+   with it off.
+2. On the **Actions** tab, allow workflows to run, if GitHub asks. A fork asks before running any.
+3. Make yourself the owner. In `domains/registry.yml`, replace every handle under
+   `platform_owners` and `code_owners` with your own GitHub handle, then regenerate the code
+   owners:
+
+   ```sh
+   uv run python analytics-platform/scripts/manage.py codeowners
+   uv run python analytics-platform/scripts/manage.py validate
+   ```
+
+   Commit both files to the default branch, through a pull request as in [Workflow](#workflow).
+   Approvals are checked against the registry there, so a change left on a branch does not count.
+4. Install the [`gh`](https://cli.github.com) CLI, version 2.108.0 or later, and sign in with
+   `gh auth login`. Older versions cannot create sub-issues.
+
+Then follow a request through by hand. Until the demo is cleared, the walk in
+`_example-requests/README.md` takes you through each path a request can take.
+
 ## Domains and ownership
 
 A domain is a distinct part of the business. The demo ships with one, `hr`. Every repository
@@ -280,7 +305,8 @@ A copy gets the files but none of the GitHub settings, so `main` starts unprotec
 ruleset as described under [Workflow](#workflow).
 
 Replace the handles in `domains/registry.yml` with your own and run `codeowners`: GitHub
-ignores owners who have no access to the repository.
+ignores owners who have no access to the repository, and approvals of plans would all be refused.
+[Trying it in your own copy](#trying-it-in-your-own-copy) lists the other settings a copy needs.
 
 Replace the business owners too; the demo's are made up. Whatever you put there is public in a
 public repository and stays in its history, even after you change it.

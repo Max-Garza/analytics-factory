@@ -10,18 +10,26 @@ import pytest
 import request_issue
 from brief_format import CORE, TYPES
 from plan_approval import (
+    CHANGED,
     CLOSE,
+    CLOSED,
     CREATE,
     DONE,
     LINK,
+    NOTHING_TO_BUILD,
+    REFUSED,
     REPORT,
+    UNCHANGED,
     UPDATE,
     SubIssue,
+    closing_steps,
     judge,
     link_changes,
     read_approval,
     read_marker,
+    read_notes,
     render,
+    reply,
     shared_issues,
     steps,
 )
@@ -378,15 +386,21 @@ def root(tmp_path: Path, files: dict[str, str]) -> Path:
 
 @pytest.fixture
 def run(root: Path, files: dict[str, str]) -> Callable[..., int]:
-    """Run ``plans.py create`` in that repository."""
+    """Run ``plans.py create``, or another command, in that repository."""
 
-    def call(*args: str, gh: plans.Gh, status: str = "", listed: Sequence[str] = ()) -> int:
+    def call(
+        *args: str,
+        gh: plans.Gh,
+        status: str = "",
+        listed: Sequence[str] = (),
+        command: str = "create",
+    ) -> int:
         def git(words: Sequence[str], folder: Path) -> str:
             if words[0] == "ls-files":
                 return "\0".join(listed or files)
             return status if words[0] == "status" else "head\n"
 
-        return plans.main(["--root", str(root), "create", *args], gh, git)
+        return plans.main(["--root", str(root), command, *args], gh, git)
 
     return call
 
@@ -487,7 +501,14 @@ def test_work_under_way_is_left_for_a_person(
     assert run("12", "--yes", gh=approved) == 0
 
     assert "For a person: #14 it changed in this version" in capsys.readouterr().out
-    assert approved.changes == []
+    assert [words[:3] for words in approved.changes] == [["issue", "comment", "14"]]
+    note = approved.issues[14]["comments"][-1]["body"]
+    assert note.startswith("Plan 2 of #12 changes this work, but a pull request for it is open")
+    assert approved.issues[14]["title"] == "Second report"
+    approved.changes.clear()
+
+    assert run("12", "--yes", gh=approved) == 0
+    assert approved.changes == [], "the sub-issue is told once for each version"
 
 
 def test_an_unapproved_plan_creates_nothing(
@@ -632,3 +653,230 @@ def test_a_vague_request_is_not_created(
     err = capsys.readouterr().err
     assert "too vague to plan" in err and "briefs.py update 12 <file> --yes" in err
     assert gh.changes == []
+
+
+@pytest.mark.parametrize("outcome", [CHANGED, UNCHANGED, NOTHING_TO_BUILD, REFUSED, CLOSED])
+def test_a_reply_says_what_happened_and_is_read_as_nothing(outcome: str) -> None:
+    """It mentions nobody, and no later run reads it as an approval or a plan."""
+    lines = [
+        "Request #12, plan 2:",
+        "  first: create a new sub-issue: First report",
+        "Note: https://c/2 does not count: @stranger is not a code owner of alpha",
+        "<!-- request-plan: abc -->",
+        "",
+    ]
+
+    text = reply(outcome, lines)
+
+    assert text.startswith("**")
+    assert "- Request #12, plan 2:\n- first: create a new sub-issue: First report\n" in text
+    assert "@" not in text and "stranger is not a code owner" in text
+    assert read_approval(text) is None
+    assert read_comment(text)[0] is None and "<!--" not in text
+    assert "\n- \n" not in text
+
+
+def test_each_outcome_has_its_own_heading() -> None:
+    """A reader knows from the first line whether the approval counted."""
+    headings = {each: reply(each, []).partition("\n")[0] for each in (CHANGED, REFUSED, CLOSED)}
+
+    assert "done" in headings[CHANGED] and "refused" in headings[REFUSED]
+    assert "Reopening the request reopens none of them" in headings[CLOSED]
+    assert "close it once the requester agrees" in reply(NOTHING_TO_BUILD, [])
+
+
+def test_work_under_way_is_told_once_per_version(plan_comment_for: Callable[..., str]) -> None:
+    """A changed and a dropped item with an open pull request; then both already told."""
+    posted = posted_from(plan_comment_for())
+    busy = {"fingerprint": "0" * 64, "open_pull_request": True}
+    found = [existing("third", posted, **busy), existing("gone", posted, number=5, **busy)]
+
+    changed, dropped = (step for step in steps(posted, posted.review, found, {}) if step.note)
+
+    assert changed.note.startswith("Plan 1 of #12 changes this work")
+    assert dropped.note.startswith("Plan 1 of #12 drops this work")
+    notes = read_notes([changed.note, "Thanks!"])
+    assert notes == ("<!-- request-work-note: 12/plan-1 -->",)
+    told = [replace(each, notes=notes) for each in found]
+    assert [step.note for step in steps(posted, posted.review, told, {})] == ["", "", "", ""]
+
+
+def closed_request(state: str = "CLOSED", labels: Sequence[str] = ("request",)) -> Request:
+    """Request 12, closed unless said otherwise."""
+    return Request(12, "Orders", BODY, state, tuple(labels))
+
+
+def test_closing_a_request_closes_its_open_sub_issues() -> None:
+    """Closed ones are left out; one with open work is told once."""
+    found = [
+        SubIssue(15, 12, "c", "0" * 64, True),
+        SubIssue(13, 12, "a", "0" * 64, True),
+        SubIssue(14, 12, "b", "0" * 64, False),
+        SubIssue(16, 12, "d", "0" * 64, True, open_pull_request=True),
+        SubIssue(17, 99, "e", "0" * 64, True),
+    ]
+
+    refusals, todo = closing_steps(closed_request(), found)
+
+    assert refusals == []
+    assert [(step.issue.number, step.action) for step in todo] == [
+        (13, CLOSE),
+        (15, CLOSE),
+        (16, REPORT),
+    ]
+    assert todo[0].note == "Request #12 was closed, so this work is no longer planned."
+    assert "a pull request for this work is open" in todo[2].note
+    told = replace(found[3], notes=read_notes([todo[2].note]))
+    assert closing_steps(closed_request(), [told]) == ([], [])
+
+
+@pytest.mark.parametrize(
+    ("issue", "reason"),
+    [
+        (closed_request(state="OPEN"), "issue #12 is open"),
+        (closed_request(labels=()), "has no 'request' label"),
+    ],
+)
+def test_closing_needs_a_closed_request(issue: Request, reason: str) -> None:
+    """Nothing is closed for an open issue, or one that is not a request."""
+    refusals, todo = closing_steps(issue, [SubIssue(13, 12, "a", "0" * 64, True)])
+
+    assert reason in refusals[0] and todo == []
+
+
+def replies(gh: Any, number: int = 12) -> list[str]:
+    """The comments on an issue that are replies from a run."""
+    bodies = [each["body"] for each in gh.issues[number]["comments"]]
+    return [body for body in bodies if body.startswith("**Plan approval") or "**Request" in body]
+
+
+def test_without_reply_nothing_is_said_on_the_request(run, approved: Any) -> None:
+    """A maintainer running it by hand posts no comment unless asked."""
+    assert run("12", "--yes", gh=approved) == 0
+
+    assert replies(approved) == []
+
+
+def test_a_preview_never_replies(run, approved: Any) -> None:
+    """Even when asked to."""
+    assert run("12", "--reply", gh=approved) == 0
+
+    assert approved.changes == []
+
+
+def test_a_reply_lists_the_sub_issues(run, approved: Any) -> None:
+    """Then a rerun says that nothing changed."""
+    assert run("12", "--yes", "--reply", gh=approved) == 0
+
+    (done,) = replies(approved)
+    assert done.startswith("**Plan approval: done.**")
+    assert "- Request #12, plan 1:" in done and "- Created https://github.com/o/r/issues/15" in done
+
+    assert run("12", "--yes", "--reply", gh=approved) == 0
+    assert replies(approved)[-1].startswith("**Plan approval: nothing changed.**")
+
+
+def test_a_refusal_is_replied_to_and_still_fails(
+    run, plan_comment_for: Callable[..., str], fake_github: type, capsys
+) -> None:
+    """With the reasons, and the approvals that did not count."""
+    body = plan_comment_for()
+    named = approval(read_comment(body)[0].fingerprint)
+    gh = fake_github(request_issue_data(said(body, number=1), said(named, "stranger", number=2)))
+
+    assert run("12", "--yes", "--reply", gh=gh) == 1
+
+    (refused,) = replies(gh)
+    assert refused.startswith("**Plan approval: refused.**")
+    assert "https://c/2 does not count: stranger is not a code owner of alpha" in refused
+    assert "- #12, plan 1: 'alpha' still needs an approval from alpha-owner" in refused
+    assert work_on(gh) == {}
+    assert "Refused; nothing was created" in capsys.readouterr().err
+
+
+def test_a_refusal_that_cannot_be_replied_to_still_says_why(run, fake_github: type, capsys) -> None:
+    """An approval on an issue that is not there."""
+    gh = fake_github()
+
+    assert run("12", "--yes", "--reply", gh=gh) == 1
+
+    captured = capsys.readouterr()
+    assert "no issue #12" in captured.err or "no issue #12" in captured.out
+
+
+def test_nothing_to_build_is_replied_to(
+    run, plan_comment_for: Callable[..., str], fake_github: type
+) -> None:
+    """The request is met as it is, and the reply says to close it."""
+    body = plan_comment_for(NOTHING)
+    named = approval(read_comment(body)[0].fingerprint)
+    gh = fake_github(request_issue_data(said(body, number=1), said(named, number=2)))
+
+    assert run("12", "--yes", "--reply", gh=gh) == 0
+
+    (met,) = replies(gh)
+    assert met.startswith("**Plan approval: nothing to build.**")
+
+
+@pytest.fixture
+def created(run, approved: Any) -> Any:
+    """Request 12 with its three sub-issues, 13 to 15, then closed by a person."""
+    assert run("12", "--yes", gh=approved) == 0
+    approved(["issue", "close", "12", "--reason", "not planned"], None)
+    approved.changes.clear()
+    return approved
+
+
+def test_closing_previews_then_closes(run, created: Any, capsys) -> None:
+    """Each open sub-issue is closed as not planned; the request is told, once."""
+    created.issues[15]["state"] = "CLOSED"
+    capsys.readouterr()
+
+    assert run_close(run, "12", gh=created) == 0
+    assert "#13 first: close as not planned" in capsys.readouterr().out
+    assert created.changes == []
+
+    assert run_close(run, "12", "--yes", "--reply", gh=created) == 0
+
+    assert [(n, item["state"]) for n, item in work_on(created).items()] == [
+        (13, "CLOSED"),
+        (14, "CLOSED"),
+        (15, "CLOSED"),
+    ]
+    assert created.issues[13]["stateReason"] == "NOT_PLANNED"
+    assert created.issues[13]["comments"][-1]["body"].startswith("Request #12 was closed")
+    assert created.issues[15].get("stateReason") is None
+    (told,) = replies(created)
+    assert told.startswith("**Request closed.**")
+    assert "- Closed #13 as not planned\n- Closed #14 as not planned\n" in told
+    created.changes.clear()
+
+    assert run_close(run, "12", "--yes", "--reply", gh=created) == 0
+    assert created.changes == []
+
+
+def test_closing_leaves_work_under_way(run, created: Any) -> None:
+    """A sub-issue with an open pull request stays open and is told."""
+    created.issues[14]["pulls"] = [99]
+    created.pulls[99] = "OPEN"
+
+    assert run_close(run, "12", "--yes", gh=created) == 0
+
+    assert created.issues[14]["state"] == "OPEN"
+    assert "a pull request for this work is open" in created.issues[14]["comments"][-1]["body"]
+    created.changes.clear()
+    assert run_close(run, "12", "--yes", gh=created) == 0
+    assert created.changes == []
+
+
+def test_closing_an_open_request_is_refused(run, approved: Any, capsys) -> None:
+    """Nothing is closed, and the reason is given."""
+    assert run_close(run, "12", "--yes", gh=approved) == 1
+
+    assert "issue #12 is open" in capsys.readouterr().err
+    assert approved.changes == []
+
+
+def run_close(run: Callable[..., int], *args: str, gh: Any) -> int:
+    """Run ``plans.py close`` through the same fixture as ``create``."""
+    return run(*args, gh=gh, command="close")

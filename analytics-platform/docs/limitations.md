@@ -10,6 +10,11 @@ when it is solved.
 | [Planning does not start by itself](#planning-does-not-start-by-itself) | Analytics team | Open |
 | [Approvals prove an account, not a person](#approvals-prove-an-account-not-a-person) | Code owners | Open |
 | [Teams cannot approve plans](#teams-cannot-approve-plans) | Code owners | Open |
+| [Anyone gets a reply from the workflow](#anyone-gets-a-reply-from-the-workflow) | Code owners | Open |
+| [Shared work from a closed request cannot be found](#shared-work-from-a-closed-request-cannot-be-found) | Analytics team | Open |
+| [Editing the newest plan brings back an older one](#editing-the-newest-plan-brings-back-an-older-one) | Code owners | Open |
+| [Reopening a request reopens nothing](#reopening-a-request-reopens-nothing) | Analytics team | Open |
+| [Lookups stop at 1,000 issues](#lookups-stop-at-1000-issues) | Analytics team | Open |
 
 ## Requests start in a local skill
 
@@ -62,3 +67,62 @@ moving on.
 
 **In a real build:** a GitHub App or token with permission to read organization membership checks the
 team. It is a secret, so it lives in the repository's settings and is limited to that one job.
+
+## Anyone gets a reply from the workflow
+
+**Here:** the [approval workflow](../README.md#approval) replies on the request to every comment that
+starts with `/approve-plan`, whoever wrote it. The reply mentions nobody and quotes nothing from the
+comment.
+
+**Why it matters:** on a public repository, a stranger can fill a request with replies, one for each
+comment they post.
+
+**In a real build:** requests are private to the company, and the workflow answers only people with a
+role on the repository, or replies by editing one status comment.
+
+## Shared work from a closed request cannot be found
+
+**Here:** a plan can rely on work that another open request delivers, listed under `shared`.
+[Creation](../README.md#approval) looks for that request's sub-issue only while the request is open
+and approved. Once it is closed, even after its work is done, creation refuses, and says that the other
+request must be approved first.
+
+**Why it matters:** the request that waits can no longer get sub-issues, and the message points at the
+wrong cause.
+
+**In a real build:** creation finds the other request's sub-issues by their markers whether it is open
+or closed, and a plan whose shared work now exists names it under `reused` instead.
+
+## Editing the newest plan brings back an older one
+
+**Here:** a plan comment that was edited no longer reads back, so the latest version that does becomes
+current. Approvals of that older version count again, even ones posted before the newer plan. Only an
+account with a role on the repository can edit a plan comment.
+
+**Why it matters:** the next approval run can turn the sub-issues back to a version that people had
+already replaced.
+
+**In a real build:** plans are kept where they cannot be edited, such as a database or signed records,
+and an approval refers to a version that can never go back to being current.
+
+## Reopening a request reopens nothing
+
+**Here:** closing a request [closes its open sub-issues](../README.md#approval) as not planned.
+Reopening it leaves them closed, and creation treats a closed sub-issue as finished, so a new approval
+does not bring the work back.
+
+**Why it matters:** a request closed by mistake, or picked up again later, needs its sub-issues
+reopened by hand, or planned again with new item identifiers.
+
+**In a real build:** reopening a request reopens the sub-issues that closing it closed, and creation
+tells a sub-issue closed as not planned apart from one that was done.
+
+## Lookups stop at 1,000 issues
+
+**Here:** the scripts list request and sub-issues with `gh issue list --limit 1000`. Past that, the
+duplicate check misses requests, and creation misses sub-issues and would create them again.
+
+**Why it matters:** a busy team passes 1,000 sub-issues within a year or two.
+
+**In a real build:** the scripts page through every result, or search for the one marker they need, or
+keep the link between requests and their work in a database instead of in issue bodies.

@@ -13,7 +13,7 @@ import request_issue
 from analytics_core import find_repo_root
 from brief_format import CORE, TYPES, validate_brief
 from plan_checks import Review, check_plan
-from plan_comment import Comment, Stamp, build_comment, current_plan, read_comment
+from plan_comment import Comment, Stamp, build_comment, current_plan, next_version, read_comment
 from plan_format import Plan, parse_plan
 from registry import Registry, parse_registry
 
@@ -439,6 +439,31 @@ def test_a_plan_is_posted_once(run, root: Path, capsys: pytest.CaptureFixture[st
     assert "**What changed:** The title." in gh.posted[1][1]
 
 
+def test_the_next_version_is_past_every_one_on_the_issue(comment: Callable[..., str]) -> None:
+    """Counting comments alone would repeat a number once one is deleted."""
+    first, third = (read_comment(comment(version=n))[0] for n in (1, 3))
+
+    assert next_version([], 0) == 1
+    assert next_version([first], 1) == 2
+    assert next_version([first, third], 2) == 4, "version 2 was deleted"
+    assert next_version([first], 3) == 4, "versions 2 and 3 no longer read back"
+
+
+def test_a_deleted_plan_does_not_make_a_number_repeat(
+    run, root: Path, comment: Callable[..., str]
+) -> None:
+    """Versions 1 and 3 are on the issue; the comment of version 2 was deleted."""
+    gh = FakeGh(issue(comments=[said(comment(version=1)), said(comment(version=3))]))
+    revised = PLAN.replace("Report of orders", "Report of all orders") + "changed: The title.\n"
+    (root / "plan.yml").write_text(revised, encoding="utf-8")
+
+    assert run("publish", "12", "plan.yml", "--yes", gh=gh) == 0
+
+    [(_, body)] = gh.posted
+    assert read_comment(body)[0].stamp.version == 4
+    assert "## Plan 4" in body
+
+
 @pytest.mark.parametrize(
     ("status", "head", "expected"),
     [(" M file\n", "head", "uncommitted changes"), ("", "older", "not the latest version")],
@@ -513,7 +538,7 @@ def test_documented_commands_are_accepted() -> None:
         if line.startswith("uv run") and "plans.py" in line
     ]
 
-    assert len(lines) == 7
+    assert len(lines) == 9
     for words in lines:
         plans.build_parser().parse_args(words[4:])
 

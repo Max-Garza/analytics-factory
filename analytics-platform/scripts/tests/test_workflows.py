@@ -153,12 +153,13 @@ def test_approvals_ask_for_little_and_take_no_comment_text() -> None:
     assert protect_main.REQUIRED_CHECK not in APPROVAL["jobs"]
 
 
-def test_approvals_for_one_request_do_not_overlap() -> None:
-    """Two runs at once could create the same sub-issue twice."""
-    assert APPROVAL["concurrency"] == {
-        "group": "plan-approval-${{ github.event.issue.number }}",
-        "cancel-in-progress": False,
-    }
+def test_runs_for_one_request_do_not_overlap() -> None:
+    """Two runs at once could create a sub-issue twice, or close one an approval is creating."""
+    for workflow in (APPROVAL, CLOSING):
+        assert workflow["concurrency"] == {
+            "group": "request-${{ github.event.issue.number }}",
+            "cancel-in-progress": False,
+        }
 
 
 def test_the_approval_job_runs_a_command_the_script_accepts() -> None:
@@ -169,4 +170,36 @@ def test_the_approval_job_runs_a_command_the_script_accepts() -> None:
     args = plans.build_parser().parse_args(
         ["1" if word == "$ISSUE" else word for word in words[words.index(script) + 1 :]]
     )
-    assert (args.command, args.issue, args.yes) == ("create", 1, True)
+    assert (args.command, args.issue, args.yes, args.reply) == ("create", 1, True, True)
+
+
+CLOSING = load("request-closed.yml")
+
+
+def test_closing_runs_when_a_request_is_closed() -> None:
+    """Only for issues labeled as requests."""
+    assert CLOSING["on"] == {"issues": {"types": ["closed"]}}
+    assert CLOSING["jobs"]["close"]["if"] == "contains(github.event.issue.labels.*.name, 'request')"
+
+
+def test_closing_asks_for_little_and_takes_no_text() -> None:
+    """Only the issue number reaches the script, through the environment."""
+    job = CLOSING["jobs"]["close"]
+    assert CLOSING["permissions"] == {"contents": "read"}
+    assert job["permissions"] == {"contents": "read", "issues": "write"}
+    assert "secrets." not in str(CLOSING)
+    assert job["env"]["ISSUE"] == "${{ github.event.issue.number }}"
+    runs = " ".join(step.get("run", "") for step in job["steps"])
+    assert "${{" not in runs
+    assert protect_main.REQUIRED_CHECK not in CLOSING["jobs"]
+
+
+def test_the_closing_job_runs_a_command_the_script_accepts() -> None:
+    """The arguments must parse, and closing must be confirmed and replied to."""
+    steps = CLOSING["jobs"]["close"]["steps"]
+    script = "analytics-platform/scripts/plans.py"
+    [words] = [shlex.split(s["run"]) for s in steps if script in s.get("run", "")]
+    args = plans.build_parser().parse_args(
+        ["1" if word == "$ISSUE" else word for word in words[words.index(script) + 1 :]]
+    )
+    assert (args.command, args.issue, args.yes, args.reply) == ("close", 1, True, True)

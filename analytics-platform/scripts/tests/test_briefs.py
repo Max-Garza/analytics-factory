@@ -504,3 +504,49 @@ def test_documented_commands_are_accepted() -> None:
     assert len(lines) == 6
     for words in lines:
         briefs.build_parser().parse_args(words[4:])
+
+
+def sub_issue(number: int, item: str, state: str = "OPEN", request: int = 1) -> dict:
+    """A sub-issue of a request, as creation leaves it."""
+    marker = f"<!-- request-work: {request}/{item} {'0' * 64} -->"
+    return {
+        "number": number,
+        "title": item,
+        "body": f"Part of #{request}.\n\n{marker}\n",
+        "state": state,
+        "labels": [{"name": "request-work"}],
+        "comments": [],
+        "parent": request,
+    }
+
+
+@pytest.mark.parametrize(
+    ("work", "named"),
+    [
+        ([("OPEN", 1), ("CLOSED", 1), ("OPEN", 1), ("OPEN", 9)], "Open sub-issues #2, #4 still"),
+        ([("CLOSED", 1)], ""),
+        ([], ""),
+    ],
+)
+def test_an_update_names_the_sub_issues_it_leaves(
+    work: list[tuple[str, int]],
+    named: str,
+    root: Path,
+    vague: Any,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """Open ones of this request only, in the preview and after; none is changed."""
+    for number, (state, request) in enumerate(work, start=2):
+        vague.issues[number] = sub_issue(number, f"item-{number}", state, request)
+    before = {number: dict(item) for number, item in vague.issues.items() if number != 1}
+    capsys.readouterr()
+
+    assert run(root, "update", "1", "brief.md", gh=vague) == 0
+    preview = capsys.readouterr().out
+    assert run(root, "update", "1", "brief.md", "--yes", gh=vague) == 0
+    after = capsys.readouterr().out
+
+    for out in (preview, after):
+        assert (named in out) if named else ("sub-issue" not in out)
+    assert [words[:3] for words in vague.changes] == [["issue", "edit", "1"]]
+    assert {number: vague.issues[number] for number in before} == before

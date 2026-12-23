@@ -21,6 +21,7 @@ from brief_format import Brief, validate_brief
 from operations import RefusedError
 from protect_main import Gh, run_gh
 from registry import DOMAIN_REGISTRY, TASK_REGISTRY, Registry, parse_registry
+from sub_issues import work_issues
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -143,7 +144,8 @@ def update(number: int, path: Path, registry: Registry, apply: bool, gh: Gh = ru
 
     The issue is rebuilt as creating it from the new brief would build it, and the clarification
     label follows the new brief. A plan already posted then answers the old brief, so it must be
-    planned again before it can be approved.
+    planned again before it can be approved. Open sub-issues are named and left as they are: they
+    follow the plan they were created from until a new version is approved.
 
     Args:
         number: The request issue.
@@ -179,6 +181,8 @@ def update(number: int, path: Path, registry: Registry, apply: bool, gh: Gh = ru
         if posted
         else ""
     )
+    left = _left_behind(sorted(each.number for each in work_issues({number}, gh) if each.open))
+    stale = "\n".join(line for line in (stale, left) if line)
     labels = [f"add {name}" for name in change.add] + [f"remove {name}" for name in change.remove]
     if not apply:
         print(f"Issue: #{number}\nTitle: {change.title}")
@@ -200,6 +204,17 @@ def update(number: int, path: Path, registry: Registry, apply: bool, gh: Gh = ru
     print(f"Updated {data['url']}" + (f" ({', '.join(labels)})" if labels else ""))
     if stale:
         print(stale)
+
+
+def _left_behind(numbers: Sequence[int]) -> str:
+    """Say which open sub-issues still describe the old brief, or nothing if there are none."""
+    if not numbers:
+        return ""
+    names = ", ".join(f"#{number}" for number in numbers)
+    return (
+        f"Open sub-issues {names} still describe the old brief. They change only when a new plan "
+        "for this brief is approved; this update leaves them as they are."
+    )
 
 
 def _gh(gh: Gh, words: Sequence[str], body: str | None = None) -> str:

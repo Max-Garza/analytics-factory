@@ -88,6 +88,7 @@ class FakeGitHub:
 
     ``changes`` records every command that changes an issue, ``old`` stands for a ``gh`` without
     sub-issues, ``fail_at`` fails that issue creation once and ``pulls`` holds pull request states.
+    A closed issue keeps why, as ``stateReason``.
     """
 
     def __init__(
@@ -128,6 +129,8 @@ class FakeGitHub:
             self._edit(issue, words, body)
         elif words[:2] == ["issue", "close"]:
             issue["state"] = "CLOSED"
+            reason = self._value(words, "--reason") if "--reason" in words else "completed"
+            issue["stateReason"] = reason.upper().replace(" ", "_")
             if "--comment" in words:
                 self._add_comment(issue, self._value(words, "--comment"), self.account, "OWNER")
         else:

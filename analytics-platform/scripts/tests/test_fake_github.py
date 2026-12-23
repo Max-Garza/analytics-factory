@@ -98,3 +98,31 @@ def test_an_unknown_call_fails_the_test(fake_github: type) -> None:
         gh(["repo", "delete"], None)
     with pytest.raises(subprocess.CalledProcessError):
         gh(["issue", "view", "9", "--json", "body"], None)
+
+
+def test_a_closed_issue_keeps_why(fake_github: type) -> None:
+    """As ``gh issue view`` gives it in ``stateReason``; completed unless said otherwise."""
+    gh = fake_github(
+        {"number": 1, "title": "T", "body": "", "state": "OPEN", "labels": []},
+        {"number": 2, "title": "T", "body": "", "state": "OPEN", "labels": []},
+    )
+
+    gh(["issue", "close", "1", "--reason", "not planned", "--comment", "Dropped."], None)
+    gh(["issue", "close", "2"], None)
+
+    first, second = view(gh, 1), view(gh, 2)
+    assert (first["state"], first["stateReason"]) == ("CLOSED", "NOT_PLANNED")
+    assert [comment["body"] for comment in first["comments"]] == ["Dropped."]
+    assert second["stateReason"] == "COMPLETED"
+
+
+def test_comments_on_a_sub_issue_read_back_in_order(fake_github: type) -> None:
+    """Creation and closing read them to avoid saying the same thing twice."""
+    gh = fake_github({"number": 1, "title": "T", "body": "", "state": "OPEN", "labels": []})
+    gh(["label", "create", "request-work", "--force"], None)
+    gh(["issue", "create", "--title", "W", "--body-file", "-", "--label", "request-work"], "B")
+
+    gh(["issue", "comment", "2", "--body", "One."], None)
+    gh(["issue", "comment", "2", "--body-file", "-"], "Two.")
+
+    assert [comment["body"] for comment in view(gh, 2)["comments"]] == ["One.", "Two."]

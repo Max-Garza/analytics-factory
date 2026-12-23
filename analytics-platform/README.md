@@ -104,6 +104,9 @@ in GitHub by hand. `needs-clarification` is removed once the brief can be planne
 the gaps left, if it cannot. Answers left only in comments change nothing: the brief is what
 planning reads.
 
+If the request already has sub-issues, `update` names the open ones and leaves them as they are.
+They still describe the old brief until a new plan for it is approved.
+
 ### Using the interview in Claude.ai
 
 The skill needs nothing from the repository to hold the interview. Package the committed version and
@@ -178,7 +181,7 @@ version. A [workflow](../.github/workflows/plan-approval.yml) then runs, without
 
 ```sh
 uv run python analytics-platform/scripts/plans.py create 12
-uv run python analytics-platform/scripts/plans.py create 12 --yes
+uv run python analytics-platform/scripts/plans.py create 12 --yes --reply
 ```
 
 The same command works by hand; without `--yes` it only shows what it would do. It counts an approval
@@ -188,16 +191,31 @@ person who posted the plan may approve it. Questions in the plan do not stop it:
 them, to settle before its pull request. A plan with nothing to build is approved and creates nothing;
 a blocked plan cannot be approved.
 
+With `--reply`, as the workflow runs it, it also comments on the request: which sub-issues it created,
+updated, closed or left, that there is nothing to build, or why the approval was refused. A refused run
+still fails. The comment mentions nobody, and no later run reads it as an approval or a plan.
+
 Each piece of work becomes a sub-issue labeled `request-work`, blocked by the sub-issues of the work it
 waits for. Creation checks the plan against what exists first and refuses if it no longer fits. Run
 again, it creates only what is missing and repairs links. For a newer approved version, it updates or
-closes open sub-issues, never touches closed ones and leaves any with an open pull request for a
-person. Work under `shared` waits for the other request's sub-issue, which must exist first.
+closes open sub-issues and never touches closed ones. It leaves any with an open pull request for a
+person, and comments on it once for each version that changes or drops its work. Work under `shared`
+waits for the other request's sub-issue, which must exist first.
+
+When a request is closed, [another workflow](../.github/workflows/request-closed.yml) closes its open
+sub-issues as not planned, each with a comment. One with an open pull request stays open and is told
+so. The request gets one comment listing what was closed and left. Reopening the request reopens none
+of them. By hand, for issue 12, once it is closed:
+
+```sh
+uv run python analytics-platform/scripts/plans.py close 12
+uv run python analytics-platform/scripts/plans.py close 12 --yes --reply
+```
 
 Claude Code never approves: the planner skill forbids it, and `.claude/settings.json` denies commands
 that contain the approval command. See
 [limitations](docs/limitations.md#approvals-prove-an-account-not-a-person).
 
 `scripts/tests/test_request_journeys.py` follows requests from issue to sub-issues, through
-clarification, changes and answers, against a simulated GitHub. The
+clarification, changes, answers and closing, against a simulated GitHub. The
 [example requests](../README.md#requesting-work) say how to walk the same paths on GitHub.

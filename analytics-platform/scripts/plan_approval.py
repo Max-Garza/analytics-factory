@@ -16,11 +16,41 @@ from plan_checks import Review, overlaps
 from plan_comment import APPROVE, SHORT_FINGERPRINT, Comment, Posted, Request, brief_fingerprint
 from plan_format import Plan, WorkItem
 from registry import Registry
+from request_issue import LABEL
 
 _APPROVAL = re.compile(rf"{re.escape(APPROVE)} ([0-9a-f]{{{SHORT_FINGERPRINT}}})")
 _MARKER = re.compile(r"<!-- request-work: (\d+)/([a-z0-9-]+) ([0-9a-f]{64}) -->")
+# Hidden lines that say a sub-issue was already told something, so a rerun does not repeat it.
+_NOTE = re.compile(r"<!-- request-(?:work-note|closed): [a-z0-9/-]+ -->")
+_MENTION = re.compile(r"@(?=[\w-])")
 # What creation does with one work item. The table in the design explains each.
 CREATE, LINK, UPDATE, CLOSE, REPORT, DONE = "create", "link", "update", "close", "report", "done"
+# What a run ended in, for its reply on the request.
+CHANGED, UNCHANGED, NOTHING_TO_BUILD, REFUSED, CLOSED = (
+    "changed",
+    "unchanged",
+    "nothing to build",
+    "refused",
+    "closed",
+)
+_HEADINGS = {
+    CHANGED: (
+        "**Plan approval: done.** The approval counted, and the sub-issues now follow the plan."
+    ),
+    UNCHANGED: (
+        "**Plan approval: nothing changed.** The approval counted, and every sub-issue already "
+        "follows the plan."
+    ),
+    NOTHING_TO_BUILD: (
+        "**Plan approval: nothing to build.** The approval counted. The request is met as it is: "
+        "close it once the requester agrees."
+    ),
+    REFUSED: "**Plan approval: refused.** Nothing was created or changed, for these reasons.",
+    CLOSED: (
+        "**Request closed.** Its open sub-issues were handled as below. Reopening the request "
+        "reopens none of them."
+    ),
+}
 
 
 @dataclass(frozen=True)
@@ -38,7 +68,8 @@ class Verdict:
 class SubIssue:
     """A sub-issue that exists, as GitHub describes it.
 
-    ``request`` and ``item`` come from its marker. ``blocked_by`` lists issue numbers.
+    ``request`` and ``item`` come from its marker. ``blocked_by`` lists issue numbers, and
+    ``notes`` the hidden lines of the notes its comments already hold.
     """
 
     number: int
@@ -49,6 +80,7 @@ class SubIssue:
     parent: int | None = None
     blocked_by: tuple[int, ...] = ()
     open_pull_request: bool = False
+    notes: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -56,7 +88,8 @@ class Step:
     """What creation does for one work item, or for one sub-issue that is no longer planned.
 
     ``blocked_by`` names the items it waits for, and ``also_blocked_by`` issue numbers of other
-    requests' work. ``issue`` is the existing sub-issue, if any.
+    requests' work. ``issue`` is the existing sub-issue, if any. ``note`` is a comment to post on
+    it, or nothing if it was already told.
     """
 
     action: str
@@ -67,6 +100,7 @@ class Step:
     also_blocked_by: tuple[int, ...] = ()
     issue: SubIssue | None = None
     reason: str = ""
+    note: str = ""
 
 
 def read_approval(body: str) -> str | None:
@@ -264,7 +298,8 @@ def steps(
             result.append(Step(LINK, **common, **extra))
         elif issue.open_pull_request:
             reason = "it changed in this version, but a pull request for it is open"
-            result.append(Step(REPORT, **common, reason=reason))
+            note = _work_note(posted, issue, "changes")
+            result.append(Step(REPORT, **common, reason=reason, note=note))
         else:
             result.append(Step(UPDATE, **common, **extra))
     for name, issue in found.items():
@@ -272,10 +307,83 @@ def steps(
             continue
         if issue.open_pull_request:
             reason = "this version drops it, but a pull request for it is open"
-            result.append(Step(REPORT, name, issue=issue, reason=reason))
+            note = _work_note(posted, issue, "drops")
+            result.append(Step(REPORT, name, issue=issue, reason=reason, note=note))
         else:
             result.append(Step(CLOSE, name, issue=issue))
     return result
+
+
+def _work_note(posted: Posted, issue: SubIssue, does: str) -> str:
+    """Tell a sub-issue with open work what the new version does to it, unless it was told."""
+    request, version = posted.stamp.issue, posted.stamp.version
+    marker = f"<!-- request-work-note: {request}/plan-{version} -->"
+    if marker in issue.notes:
+        return ""
+    return (
+        f"Plan {version} of #{request} {does} this work, but a pull request for it is open, so "
+        "this sub-issue was left as it is. A person decides what happens to the pull request and "
+        f"to this sub-issue.\n\n{marker}\n"
+    )
+
+
+def read_notes(bodies: Sequence[str]) -> tuple[str, ...]:
+    """Return the hidden lines of the notes that some comments hold, in order."""
+    return tuple(found for body in bodies for found in _NOTE.findall(normalize(body)))
+
+
+def closing_steps(request: Request, existing: Sequence[SubIssue]) -> tuple[list[str], list[Step]]:
+    """Work out what closing a request does to its sub-issues.
+
+    Open sub-issues are closed as not planned, as nothing is left to build for them. One with an
+    open pull request is left for a person and told once. Closed ones are left out, so running it
+    again does nothing.
+
+    Args:
+        request: The request issue, which must be closed.
+        existing: Sub-issues found by their markers.
+
+    Returns:
+        Why it cannot be done, or nothing and one step per open sub-issue, by number.
+    """
+    where = f"issue #{request.number}"
+    refusals = []
+    if request.state == "OPEN":
+        refusals.append(f"{where} is open: its sub-issues are closed only when it is closed")
+    if LABEL not in request.labels:
+        refusals.append(f"{where} has no '{LABEL}' label, so it is not a request")
+    if refusals:
+        return refusals, []
+    marker = f"<!-- request-closed: {request.number} -->"
+    result = []
+    mine = [each for each in existing if each.request == request.number and each.open]
+    for issue in sorted(mine, key=lambda each: each.number):
+        if not issue.open_pull_request:
+            note = f"Request #{request.number} was closed, so this work is no longer planned."
+            result.append(Step(CLOSE, issue.item, issue=issue, note=note))
+        elif marker not in issue.notes:
+            note = (
+                f"Request #{request.number} was closed, but a pull request for this work is open, "
+                f"so this sub-issue was left open. A person decides what happens to both.\n\n"
+                f"{marker}\n"
+            )
+            result.append(Step(REPORT, issue.item, issue=issue, note=note))
+    return [], result
+
+
+def reply(outcome: str, lines: Sequence[str]) -> str:
+    """Write the comment that tells the request what a run did, or why it refused.
+
+    It mentions nobody: handles lose their ``@``. Its first line is a fixed heading, so it is never
+    read as an approval, and it holds no hidden comment, so it is never read as a plan.
+
+    Args:
+        outcome: One of ``CHANGED``, ``UNCHANGED``, ``NOTHING_TO_BUILD``, ``REFUSED``, ``CLOSED``.
+        lines: What the run reported, in order.
+    """
+    items = [f"- {line.strip()}" for line in lines if line.strip()]
+    text = "\n".join([_HEADINGS[outcome], "", *items]).rstrip() + "\n"
+    return _MENTION.sub("", text).replace("<!--", "&lt;!--")
 
 
 def link_changes(
