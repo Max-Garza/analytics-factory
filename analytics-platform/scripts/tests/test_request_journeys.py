@@ -178,7 +178,23 @@ class Journey:
 
     def create(self, number: int) -> int:
         """Run what the approval workflow runs."""
-        return self.plans("create", str(number), "--yes")
+        return self.plans("create", str(number), "--yes", "--reply")
+
+    def close(self, number: int) -> int:
+        """Close a request in GitHub web, then run what the closing workflow runs."""
+        self.gh(["issue", "close", str(number), "--reason", "not planned"], None)
+        return self.plans("close", str(number), "--yes", "--reply")
+
+    def replies(self, number: int) -> list[str]:
+        """The replies from the workflows on an issue, oldest first."""
+        bodies = [each["body"] for each in self.gh.issues[number]["comments"]]
+        return [body for body in bodies if body.startswith(("**Plan approval", "**Request"))]
+
+    def open_pull_request(self, issue: dict) -> None:
+        """Someone opens a pull request for a sub-issue."""
+        number = 900 + issue["number"]
+        self.gh.issues[issue["number"]]["pulls"] = [number]
+        self.gh.pulls[number] = "OPEN"
 
     def work(self, number: int) -> list[dict]:
         """The sub-issues of a request, in the order they were created."""
@@ -421,7 +437,8 @@ def test_a_change_comment_alone_changes_nothing(journey: Journey, capsys) -> Non
     assert journey.create(number) == 0
 
     assert "Nothing to change" in capsys.readouterr().out
-    assert journey.gh.changes == []
+    assert [words[:3] for words in journey.gh.changes] == [["issue", "comment", str(number)]]
+    assert journey.replies(number)[-1].startswith("**Plan approval: nothing changed.**")
 
 
 # (d) Answers reach sub-issues through a new version
@@ -488,3 +505,154 @@ def test_an_answer_after_sub_issues_exist(journey: Journey, capsys) -> None:
     assert "Do returns count?" not in first["body"] and "Do returns count?" not in second["body"]
     assert "returns included" in first["body"]
     assert journey.gh.issues[third["number"]] == done
+
+
+# Replies on the request
+
+
+def test_every_run_answers_on_the_request(journey: Journey) -> None:
+    """Created, then a rerun that changes nothing: one reply each."""
+    number = journey.request(BRIEF)
+    assert journey.publish(number, CHAIN) == 0
+    journey.approve(number)
+
+    assert journey.create(number) == 0
+    assert journey.create(number) == 0
+
+    done, unchanged = journey.replies(number)
+    assert done.startswith("**Plan approval: done.**")
+    urls = [f"https://github.com/o/r/issues/{item['number']}" for item in journey.work(number)]
+    assert all(f"- Created {url}\n" in done for url in urls)
+    assert unchanged.startswith("**Plan approval: nothing changed.**")
+
+
+def test_a_refused_approval_is_answered_on_the_request(journey: Journey) -> None:
+    """Approving the version that was changed; the reason is on the issue, not only in the run."""
+    number = journey.request(BRIEF)
+    assert journey.publish(number, CHAIN) == 0
+    assert journey.publish(number, BY_MONTH) == 0
+    journey.approve(number, version=1)
+
+    assert journey.create(number) == 1
+
+    (refused,) = journey.replies(number)
+    assert refused.startswith("**Plan approval: refused.**")
+    assert "it approves plan 1, and plan 2 is current" in refused
+    assert "@" not in refused
+    assert journey.work(number) == []
+
+
+def test_a_domain_still_waiting_is_answered_and_a_later_approval_counts(
+    journey: Journey,
+) -> None:
+    """Work in two domains; the replies do not get in the way of the second approval."""
+    number = journey.request(BRIEF)
+    master = THIRD.replace("domain: alpha", "domain: master").replace("alpha/third", "master/third")
+    assert journey.publish(number, CHAIN.replace(THIRD, master)) == 0
+    journey.approve(number)
+
+    assert journey.create(number) == 1
+    (waiting,) = journey.replies(number)
+    assert "'master' still needs an approval from master-owner" in waiting
+
+    journey.approve(number, who="master-owner")
+    assert journey.create(number) == 0
+    assert journey.replies(number)[-1].startswith("**Plan approval: done.**")
+    assert len(journey.work(number)) == 3
+
+
+def test_nothing_to_build_is_answered_on_the_request(journey: Journey) -> None:
+    """The reply says to close the request once the requester agrees."""
+    number = journey.request(BRIEF)
+    assert journey.publish(number, f"summary: It is all there.\n{REUSED}") == 0
+    journey.approve(number)
+
+    assert journey.create(number) == 0
+
+    (met,) = journey.replies(number)
+    assert "close it once the requester agrees" in met
+    assert journey.work(number) == []
+
+
+def test_work_under_way_is_told_when_the_plan_changes(journey: Journey) -> None:
+    """Version 2 changes an item whose pull request is open: it is told once, and left."""
+    number = journey.request(BRIEF)
+    assert journey.publish(number, CHAIN) == 0
+    journey.approve(number)
+    assert journey.create(number) == 0
+    second = journey.work(number)[1]
+    journey.open_pull_request(second)
+
+    assert journey.publish(number, BY_MONTH) == 0
+    journey.approve(number)
+    assert journey.create(number) == 0
+    assert journey.create(number) == 0
+
+    issue = journey.gh.issues[second["number"]]
+    notes = [each["body"] for each in issue["comments"] if "pull request" in each["body"]]
+    assert len(notes) == 1 and notes[0].startswith(f"Plan 2 of #{number} changes this work")
+    assert issue["title"] == "Second report"
+    assert f"#{second['number']}" in journey.replies(number)[-2]
+
+
+# Closing a request
+
+
+def test_closing_a_request_closes_its_open_work(journey: Journey) -> None:
+    """One done, one under way, one open: only the open one is closed; a rerun does nothing."""
+    number = journey.request(BRIEF)
+    assert journey.publish(number, CHAIN) == 0
+    journey.approve(number)
+    assert journey.create(number) == 0
+    first, second, third = journey.work(number)
+    journey.gh(["issue", "close", str(first["number"])], None)
+    journey.open_pull_request(second)
+    done = dict(journey.gh.issues[first["number"]])
+
+    assert journey.close(number) == 0
+
+    issues = journey.gh.issues
+    assert issues[first["number"]] == done
+    assert issues[second["number"]]["state"] == "OPEN"
+    assert (
+        "a pull request for this work is open" in issues[second["number"]]["comments"][-1]["body"]
+    )
+    assert (issues[third["number"]]["state"], issues[third["number"]]["stateReason"]) == (
+        "CLOSED",
+        "NOT_PLANNED",
+    )
+    told = journey.replies(number)[-1]
+    assert told.startswith("**Request closed.**") and f"#{third['number']}" in told
+    journey.gh.changes.clear()
+
+    assert journey.plans("close", str(number), "--yes", "--reply") == 0
+    assert journey.gh.changes == []
+
+
+def test_an_approval_on_a_closed_request_creates_nothing(journey: Journey) -> None:
+    """Closed before anyone approved: the approval is refused, and said so."""
+    number = journey.request(BRIEF)
+    assert journey.publish(number, CHAIN) == 0
+    assert journey.close(number) == 0
+    journey.approve(number)
+
+    assert journey.create(number) == 1
+
+    assert "is closed" in journey.replies(number)[-1]
+    assert journey.work(number) == []
+
+
+def test_updating_a_brief_names_the_sub_issues_it_leaves(journey: Journey, capsys) -> None:
+    """They keep describing the old brief until a new plan is approved."""
+    number = journey.request(BRIEF)
+    assert journey.publish(number, CHAIN) == 0
+    journey.approve(number)
+    assert journey.create(number) == 0
+    bodies = [item["body"] for item in journey.work(number)]
+    capsys.readouterr()
+
+    assert journey.clarify(number, lambda text: text.replace("Office and month.", "Office.")) == 0
+
+    names = ", ".join(f"#{item['number']}" for item in journey.work(number))
+    assert f"Open sub-issues {names} still describe the old brief" in capsys.readouterr().out
+    assert [item["body"] for item in journey.work(number)] == bodies

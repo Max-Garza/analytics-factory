@@ -280,6 +280,19 @@ def posted_plans(comments: Sequence[Comment]) -> tuple[list[Posted], int, list[s
     return readable, len(posted), notes
 
 
+def next_version(readable: Sequence[Posted], count: int) -> int:
+    """Return the version number for the next plan of a request.
+
+    It is one past the highest version that reads back, or past the number of plan comments if that
+    is higher, so a deleted or broken comment never makes a number repeat one still on the issue.
+
+    Args:
+        readable: The plans that read back, as ``posted_plans`` returns them.
+        count: How many plan comments there are, readable or not.
+    """
+    return max([count, *(each.stamp.version for each in readable)]) + 1
+
+
 def overlap_problems(plan: Plan, others: Mapping[int, Plan]) -> list[str]:
     """Report work that another open request already plans, and work it no longer does.
 

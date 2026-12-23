@@ -109,12 +109,16 @@ same paths against a simulated GitHub; this walk confirms them once on GitHub it
 - (d) a plan whose questions are answered reaches sub-issues that reflect the answers
 
 You need a clean checkout of the latest default branch, `gh` signed in, and Claude Code with the
-platform plugin. **The issues are public.** Post every approval yourself, in GitHub web: Claude Code
-is not allowed to. With one maintainer, your account plays both the requester and the code owner.
+platform plugin. In a fork or a template copy, follow
+[trying it in your own copy](../README.md#trying-it-in-your-own-copy) first. **The issues are
+public.** Post every approval yourself, in GitHub web: Claude Code is not allowed to. With one
+maintainer, your account plays both the requester and the code owner.
 
-A refused approval makes the workflow run fail. That is expected: open the run and read why it
-refused. Copy the briefs under `data/requests/` with a `[test]` title, which also keeps them apart
-from the closed issues of earlier walks:
+A refused approval makes the workflow run fail. That is expected: the workflow replies on the issue,
+saying why it refused. Every run replies there, so the Actions tab is needed only if no reply appears.
+
+Copy the briefs under `data/requests/` with a `[test]` title, which also keeps them apart from the
+closed issues of earlier walks:
 
 ```sh
 for name in leadership-worry current-pay-by-department time-to-fill-report; do
@@ -135,10 +139,11 @@ sed '1s/^# /# [test] /' _example-requests/clarified/leadership-worry.md > data/r
    of `hr`. Call its number `N` below.
 2. Run `/platform:request-plan N`. Look for: it refuses, lists what is not known and names
    `briefs.py fetch` and `update`. It writes no plan.
-3. In GitHub web, comment `/approve-plan 000000000000`. Look for: the workflow run fails, saying that
-   the request is too vague to plan, and no sub-issue appears.
+3. In GitHub web, comment `/approve-plan 000000000000`. Look for: a reply on the issue, headed
+   "Plan approval: refused", saying that the request is too vague to plan. It mentions nobody. The
+   workflow run fails, and no sub-issue appears.
 4. Remove the `needs-clarification` label in GitHub web, and comment the same line again. Look for:
-   the run fails for the same reason.
+   another reply that refuses for the same reason.
 5. Answer the open points in a comment, as the requester would. Then:
 
    ```sh
@@ -173,8 +178,8 @@ sed '1s/^# /# [test] /' _example-requests/clarified/leadership-worry.md > data/r
    Look for: `needs-clarification` is removed, the note is gone, and only the expected figure is
    listed as not known.
 8. Run `/platform:request-plan N` and post the plan when it asks. Post the approval line the plan
-   comment shows. Look for: the run succeeds, and the request has one sub-issue per piece of work,
-   each blocked by the work it waits for.
+   comment shows. Look for: a reply headed "Plan approval: done" that lists the sub-issues, and the
+   request has one sub-issue per piece of work, each blocked by the work it waits for.
 
 ### Issue 2: a change to the plan, (c)
 
@@ -184,8 +189,8 @@ sed '1s/^# /# [test] /' _example-requests/clarified/leadership-worry.md > data/r
    Run `/platform:request-plan N` again, tell it that comment is why a new version is needed, and post
    version 2. Look for: its comment says under what changed that the figures are also split by job
    level.
-3. Post the approval line of version 1, copied from its comment. Look for: the run fails, saying that
-   it approves plan 1 and plan 2 is current. No sub-issue appears.
+3. Post the approval line of version 1, copied from its comment. Look for: a reply on the issue
+   saying that it approves plan 1 and plan 2 is current. The run fails, and no sub-issue appears.
 4. Post the approval line of version 2. Look for: the sub-issues say plan 2, carry the split by job
    level, and show the `pay` flag.
 
@@ -197,22 +202,21 @@ sed '1s/^# /# [test] /' _example-requests/clarified/leadership-worry.md > data/r
 2. Approve version 1. Look for: every sub-issue lists the questions under "Settle before the pull
    request".
 3. Close the last sub-issue as completed. Answer the questions in a comment, as the requester would.
-   Rerun the last workflow run from the Actions page. Look for: it says that nothing changed.
+   Rerun the last workflow run from the Actions page. Look for: a reply headed "Plan approval:
+   nothing changed".
 4. Run `/platform:request-plan N`, give it the answers, and post version 2 without those questions.
    Approve version 2. Look for: each open sub-issue has a comment "Updated for plan 2." and no longer
    lists the questions, and the closed one is unchanged.
 
 ### Clean up
 
-Close the three requests and their sub-issues as not planned. Each sub-issue starts with
-`Part of #N,`. For each request `N`:
+Close the three requests as not planned, in GitHub web or with `gh issue close N --reason "not
+planned"`. A [workflow](../.github/workflows/request-closed.yml) closes their open sub-issues.
 
-```sh
-gh issue list --label request-work --state open --limit 1000 --json number,body --jq '.[] | select(.body | startswith("Part of #N,")) | .number' | xargs -I{} gh issue close {} --reason "not planned"
-gh issue close N --reason "not planned"
-```
-
-Look for: no open issue is labeled `request` or `request-work`, unless it is a real request:
+Look for: each request gets a reply headed "Request closed" that lists the sub-issues it closed, and
+says that reopening the request reopens none of them. Each of those sub-issues is closed as not
+planned, with a comment naming the request. Then check that no open issue is labeled `request` or
+`request-work`, unless it is a real request:
 
 ```sh
 gh issue list --label request --state open
@@ -231,7 +235,8 @@ issues. Then add a row to the results below.
 Found on 2026-12-22:
 
 - A refused approval answers only in the workflow run, on the Actions tab. The issue shows nothing,
-  so a code owner approving from GitHub web sees no reply.
+  so a code owner approving from GitHub web sees no reply. Since then, every run replies on the
+  request, and closing a request closes its sub-issues, so the cleanup no longer needs a script.
 - Whether code owners are notified when `update` adds a mention to an issue is still unknown. With
   one maintainer, the account that edits is the one mentioned, and GitHub does not notify anyone of
   their own changes. It needs a walk with a second account as code owner.
