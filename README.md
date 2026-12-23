@@ -1,7 +1,17 @@
 # Analytics monorepo
 
-A demonstration of how to structure and scale an analytics monorepo. The demo is deliberately
-small: the structure is the point, and your warehouse and tools will probably differ.
+A demonstration of how to structure and scale an analytics monorepo, and of an **analytics
+factory** that runs in it. The demo is deliberately small: the structure and the flow are the point,
+and your warehouse and tools will probably differ.
+
+The repository shows two things:
+
+- **A structure** for analytics work: one folder per kind of work, organized by business domain,
+  with owners, one set of standards and one check command. The rest of this page covers it.
+- **A flow** that takes a business user's request to finished, verified work: request, issue, plan,
+  approval, one sub-issue per piece of work, one pull request per sub-issue, review. Claude does the
+  steps that need judgment, scripts do the rest, and people approve. See
+  [the analytics factory](#the-analytics-factory).
 
 <!-- tasks:begin -->
 It follows made-up HR data from source files to shared metrics, then to the work built on them:
@@ -104,6 +114,10 @@ uv run python -m streamlit run business-intelligence/templates/dashboard/app.py
    `uv run ruff check --fix .` fix much of what it reports for Python.
 4. Commit and open a pull request. CI runs the same check command.
 
+This applies to every change. A pull request that builds a request's sub-issue also follows
+[the analytics factory](#the-analytics-factory): it serves exactly one sub-issue, says so in its
+body, and uses no closing keyword.
+
 <!-- tasks:begin -->
 The check command also runs the whole pipeline on a small temporary data set, leaving `data/`
 alone.
@@ -120,26 +134,39 @@ uv run python analytics-platform/scripts/protect_main.py
 It requires one approving review. If you are the only maintainer, add `--approvals 0`.
 GitHub does not offer rulesets for private repositories on every plan.
 
-## Requesting work
+## The analytics factory
 
-Work starts with a request. [An interview](analytics-platform/README.md#requests) with Claude turns
-what a business user wants into a brief, and a script turns the brief into a GitHub issue. A request
-too vague to assign tasks is raised to the code owners of its domain. All requests here are made up.
+Request work follows one flow, from a business user's words to merged and verified work. Each step
+leaves a record on GitHub that the next one starts from:
 
-[A plan](analytics-platform/README.md#plans) comes next. Claude matches the request to what the
-repository already has, and scripts check the result and work out the order. The plan is a comment on
-the issue that says what is reused, what is missing and what to build first. If no source has the
-data, it asks instead. `_example-requests/` holds made-up requests that test this step.
+1. **Request.** [An interview](analytics-platform/README.md#requests) with Claude
+   (`/platform:request-interview`) turns what a business user wants into a brief.
+2. **Issue.** A script turns the brief into a GitHub issue. A request too vague to plan is labeled
+   `needs-clarification` and raised to the code owners of its domain.
+3. **Plan.** Claude (`/platform:request-plan`) matches the request to what the repository already
+   has, and scripts check the result and work out the order. [The plan](analytics-platform/README.md#plans)
+   is a comment on the issue: what is reused, what to build and in which order. If no source has
+   the data, it asks instead.
+4. **Approval.** A code owner [approves the plan](analytics-platform/README.md#approval) by
+   commenting the line it shows. Only a person does this.
+5. **Sub-issues.** A workflow turns each piece of work into a sub-issue of the request, blocked by
+   the work it waits for.
+6. **Pull requests.** Claude (`/platform:work-build`) [builds each sub-issue](analytics-platform/README.md#building-a-sub-issue)
+   into one pull request, with a `Work for #<sub-issue>` line.
+7. **Review.** A person reviews and merges each pull request. A workflow then runs the remaining
+   [stages](analytics-platform/README.md#work), closes the sub-issue, and tells the request once all
+   of its work is done. A person closes the request once the requester agrees.
 
-A code owner [approves the plan](analytics-platform/README.md#approval) with a comment, and a
-workflow turns each piece of work into a sub-issue of the request. People steer a request in its
-comments: they clarify a vague one, ask for a change or answer a question, and a new version of the
-brief or the plan takes it in. Tests follow each of these paths to the sub-issues, and
-`_example-requests/` says how to walk them on GitHub.
+People steer a request in its comments: they clarify a vague one, ask for a change or answer a
+question, and a new version of the brief or the plan takes it in.
+[The analytics factory](analytics-platform/docs/analytics-factory.md) explains each step, who acts,
+and how to run a request from start to end.
 
-These are the first steps of a planned "analytics factory". Building the work and handing back the
-result are not automated yet. Its [limitations](analytics-platform/docs/limitations.md) say what a
-real one would still have to solve.
+Each step starts only when someone runs it: nothing plans or builds a request by itself, and
+publishing and monitoring are simulated. The [limitations](analytics-platform/docs/limitations.md) say
+what a real factory would still have to solve. All requests here are made up.
+`_example-requests/` holds made-up requests that test the planner, and says how to walk each path a
+request can take on GitHub. Tests follow the same paths against a simulated GitHub.
 
 ### Trying it in your own copy
 
