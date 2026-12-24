@@ -314,9 +314,9 @@ answer that changes what the item adds, changes or reads needs a new version of 
 following the task folder's `README.md`, runs `scripts/check.py` and marks the pull request ready.
 
 It never approves or merges a pull request or closes an issue: people review and merge.
-[`.claude/settings.json`](../.claude/settings.json) also denies the `gh pr` and `gh api` commands that
-merge or approve, as a guard. A request body read from a file, or another client, is not covered:
-branch protection is the real gate.
+[`.claude/settings.json`](../.claude/settings.json) also denies the `gh pr`, `gh issue` and `gh api`
+commands that merge, approve or close, as a guard. A request body read from a file, or another
+client, is not covered: branch protection is the real gate.
 
 The demo has no production environment, so publish builds and publishes on the runner with generated
 data, and no task defines a verify or monitor check yet: those stages pass and say so, in the result

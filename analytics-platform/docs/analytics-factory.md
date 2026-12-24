@@ -87,10 +87,9 @@ brief or the plan takes their words in:
 2. Install the [`gh`](https://cli.github.com) CLI, version 2.108.0 or later, and sign in with
    `gh auth login`.
 3. Install the [Claude skills](../README.md#claude-skills), for this checkout only.
-4. In a fork or a copy, follow
+4. In a fork or a copy, follow every step of
    [trying it in your own copy](../../README.md#trying-it-in-your-own-copy), so that the workflows can
-   act and your approvals count. Apply the [ruleset that protects `main`](../../README.md#workflow).
-   Then allow the work check to run, as [the platform README](../README.md#work) explains.
+   act, your approvals count and pull requests can merge.
 
 **Issues and comments are public** in a public repository. Everything in a request must be made up.
 

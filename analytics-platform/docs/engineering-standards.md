@@ -26,6 +26,26 @@ Google style. Every module, class and public function has one.
 - Cover the failure and empty cases, not only the success path.
 - Tests go in a `tests/` folder beside the code they test.
 
+<!-- tasks:begin -->
+## Work folders
+
+A piece of work in a task folder, such as a pull, an analysis or a report, lives in
+`<task>/<domain>/<work>/`, below the task's sub-type folder where it has one. Task folders with
+rules of their own, such as Streamlit apps, say so in their `README.md`. Otherwise it holds:
+
+- `README.md`: what it delivers, how to run it from the repository root, and the definitions it
+  uses. The planner's catalog lists its title and first paragraph as finished work, so make those
+  say what it answers.
+- A module of pure decisions and a thin script that reads and writes, each named after the work,
+  such as `headcount_rules.py` and `headcount_pull.py`. Names must be unique across the repository:
+  the tests import every work folder's modules into one process.
+- `tests/conftest.py`, which puts the folder on the import path, as running its script does; copy
+  an existing one. Beside it, tests of the core, and `test_<work>_build.py` for checks that need a
+  built pipeline. Those use the `build_dir` and `cube_query` fixtures of the root `conftest.py` and
+  are skipped without a build. The check command runs them on its own pipeline run, but finds them
+  only in the folders [`verify.py`](../scripts/verify.py) lists.
+
+<!-- tasks:end -->
 ## Reuse
 
 - Code used by one task stays in its folder. When a second task needs it, move it to

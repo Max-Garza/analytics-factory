@@ -68,10 +68,15 @@ uv run python analytics-platform/scripts/plans.py catalog
 
 ## 3. Open the draft pull request
 
-Skip this when a pull request is already open. Otherwise create a branch, commit, push it, and open a
-draft from [the template](../../../../../.github/pull_request_template.md):
+Skip this when a pull request is already open. Otherwise branch from the latest default branch. A
+pull request needs a commit, and nothing is built yet, so start with an empty one. Push it, and open
+a draft from [the template](../../../../../.github/pull_request_template.md):
 
 ```sh
+git fetch origin
+git switch -c <branch> origin/main
+git commit --allow-empty -m "Start work for #14"
+git push -u origin <branch>
 gh pr create --draft --title "<sub-issue title>" --body-file "<body file>"
 ```
 
