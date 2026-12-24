@@ -132,6 +132,9 @@ the preview:
 uv run python analytics-platform/scripts/briefs.py issue "data/requests/<short-name>.md"
 ```
 
+Show the requester the issue's title and text as the preview prints them, so that they read the
+exact words that will be public. Leave out the command's own lines and the hidden `<!-- -->`
+markers.
 Say that the issue is public, and that it will mention the people listed in it, if any. Ask whether
 to create it, and wait. Only after they agree:
 

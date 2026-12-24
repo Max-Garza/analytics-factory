@@ -40,6 +40,10 @@ claude plugin marketplace add ./analytics-platform/claude-plugins --scope local
 claude plugin install platform@analytics-monorepo --scope local
 ```
 
+Where the `claude` command is not on the path, as with an IDE extension, run the same two steps in a
+Claude Code session: `/plugin marketplace add ./analytics-platform/claude-plugins`, then
+`/plugin install platform@analytics-monorepo`.
+
 | Skill | What it does |
 |---|---|
 | `/platform:domain-onboard` | Interviews you, adds a domain and documents it |
@@ -215,8 +219,8 @@ waits for the other request's sub-issue, which must exist first.
 
 When a request is closed, [another workflow](../.github/workflows/request-closed.yml) closes its open
 sub-issues as not planned, each with a comment. One with an open pull request stays open and is told
-so. The request gets one comment listing what was closed and left. Reopening the request reopens none
-of them. By hand, for issue 12, once it is closed:
+so. The request gets one comment listing what was closed and left, unless nothing was open.
+Reopening the request reopens none of them. By hand, for issue 12, once it is closed:
 
 ```sh
 uv run python analytics-platform/scripts/plans.py close 12

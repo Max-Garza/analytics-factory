@@ -408,7 +408,8 @@ def progress(
                 CHECK,
                 f"waiting for {'; '.join(waiting)}" if waiting else _check_needs(pull, required),
             ),
-            (REVIEW, "an approving review, then the merge"),
+            # The merge is the evidence; whether it needed an approval is the ruleset's to say.
+            (REVIEW, "a person to review it, then the merge"),
         ]
         shown, needs = [], ""
         for stage, problem in checks:

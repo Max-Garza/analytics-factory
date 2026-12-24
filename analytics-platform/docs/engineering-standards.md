@@ -36,9 +36,10 @@ rules of their own, such as Streamlit apps, say so in their `README.md`. Otherwi
 - `README.md`: what it delivers, how to run it from the repository root, and the definitions it
   uses. The planner's catalog lists its title and first paragraph as finished work, so make those
   say what it answers.
-- A module of pure decisions and a thin script that reads and writes, each named after the work,
-  such as `headcount_rules.py` and `headcount_pull.py`. Names must be unique across the repository:
-  the tests import every work folder's modules into one process.
+- Its decisions, in a module of pure functions or a SQL file, and a thin script that reads and
+  writes, each named after the work, such as `headcount_rules.py`, `headcount.sql` and
+  `headcount_pull.py`. Names must be unique across the repository: the tests import every work
+  folder's modules into one process.
 - `tests/conftest.py`, which puts the folder on the import path, as running its script does; copy
   an existing one. Beside it, tests of the core, and `test_<work>_build.py` for checks that need a
   built pipeline. Those use the `build_dir` and `cube_query` fixtures of the root `conftest.py` and

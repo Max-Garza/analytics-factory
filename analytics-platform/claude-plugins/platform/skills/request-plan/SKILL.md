@@ -143,3 +143,7 @@ uv run python analytics-platform/scripts/plans.py publish 12 "data/plans/<short-
 If it is refused, pass on the reason and leave the file where it is. Give them the comment's address,
 and say that a code owner of each domain with work approves it by posting the line the comment shows.
 Sub-issues are then created without you.
+
+Open questions do not hold the approval back: each sub-issue lists them, and its pull request
+answers them. Say so. A new version is needed only when an answer changes what a piece of work adds,
+changes or reads, not when it only settles a definition over the same reads.
