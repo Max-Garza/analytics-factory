@@ -135,8 +135,10 @@ uv run python analytics-platform/scripts/briefs.py issue "data/requests/<short-n
 Show the requester the issue's title and text as the preview prints them, so that they read the
 exact words that will be public. Leave out the command's own lines and the hidden `<!-- -->`
 markers.
-Say that the issue is public, and that it will mention the people listed in it, if any. Ask whether
-to create it, and wait. Only after they agree:
+Say that the issue is public, and that it will mention the people listed in it, if any. Name the
+repository the preview's `Repository:` line gives, and ask whether to create the issue there; wait.
+If the preview refuses because the repository is unclear, give the maintainer its reason and stop:
+choosing the repository is theirs. Only after they agree:
 
 ```sh
 uv run python analytics-platform/scripts/briefs.py issue "data/requests/<short-name>.md" --yes

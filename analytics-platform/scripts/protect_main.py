@@ -8,9 +8,14 @@ existing ruleset is updated in place.
 
 import argparse
 import json
+import os
 import subprocess
 import sys
 from collections.abc import Callable, Sequence
+from pathlib import Path
+
+from github_repo import target_repo
+from operations import RefusedError
 
 RULESET_NAME = "protect-main"
 # Must match the job name in .github/workflows/check.yml.
@@ -72,9 +77,18 @@ def find_ruleset_id(rulesets: Sequence[dict], name: str) -> int | None:
 
 
 def run_gh(args: Sequence[str], body: str | None = None) -> str:
-    """Run a ``gh`` command, sending ``body`` to its standard input, and return its output."""
+    """Run a ``gh`` command, sending ``body`` to its standard input, and return its output.
+
+    The command acts on the repository ``target_repo`` finds for the current folder, unless
+    ``GH_REPO`` already names one, so it never lands in a repository ``gh`` guessed.
+
+    Raises:
+        RefusedError: If the folder's remotes do not settle the repository.
+    """
+    env = dict(os.environ)
+    env.setdefault("GH_REPO", target_repo(Path.cwd()))
     result = subprocess.run(
-        ["gh", *args], input=body, capture_output=True, encoding="utf-8", check=True
+        ["gh", *args], input=body, capture_output=True, encoding="utf-8", check=True, env=env
     )
     return result.stdout
 
@@ -112,11 +126,11 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument("--approvals", type=_non_negative, default=1, help="default: 1")
     args = parser.parse_args(argv)
     try:
-        repo = args.repo or run_gh(
-            ["repo", "view", "--json", "nameWithOwner", "-q", ".nameWithOwner"]
-        )
-        repo = repo.strip()
+        repo = args.repo or target_repo(Path.cwd())
         outcome = protect_main(repo, args.approvals)
+    except RefusedError as refused:
+        print("Refused:", *refused.reasons, sep="\n  ", file=sys.stderr)
+        return 1
     except subprocess.CalledProcessError as error:
         print(f"gh failed: {error.stderr.strip()}", file=sys.stderr)
         return 1
