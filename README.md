@@ -61,8 +61,8 @@ You need [git](https://git-scm.com/) and [`uv`](https://docs.astral.sh/uv/), whi
 right Python version itself. No container runtime is needed.
 
 ```sh
-git clone https://github.com/Max-Garza/analytics-monorepo.git
-cd analytics-monorepo
+git clone https://github.com/Max-Garza/analytics-factory.git
+cd analytics-factory
 uv sync
 uv run pre-commit install
 ```
@@ -171,7 +171,8 @@ request can take on GitHub. Tests follow the same paths against a simulated GitH
 ### Trying it in your own copy
 
 The workflows act on your copy's own issues, so a fork or a copy made with **Use this template**
-needs a few things first. Without them, issues cannot be created or every approval is refused.
+needs a few things first. Without them, issues cannot be created, every approval is refused or no
+pull request can merge.
 
 1. Turn on **Issues** under **Settings**, **General**, **Features**, if it is off. A fork starts
    with it off.
@@ -189,6 +190,11 @@ needs a few things first. Without them, issues cannot be created or every approv
    Approvals are checked against the registry there, so a change left on a branch does not count.
 4. Install the [`gh`](https://cli.github.com) CLI, version 2.108.0 or later, and sign in with
    `gh auth login`. Older versions cannot create sub-issues.
+5. Protect `main` with the ruleset, as in [Workflow](#workflow). It makes the `check` and `work`
+   checks required.
+6. Allow the work check to run. It uses `pull_request_target`, which GitHub blocks on public
+   repositories by default, so until it is allowed no pull request can merge.
+   [The platform README](analytics-platform/README.md#work) says how.
 
 Then follow a request through by hand. Until the demo is cleared, the walk in
 `_example-requests/README.md` takes you through each path a request can take.

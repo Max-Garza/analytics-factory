@@ -18,7 +18,13 @@
       "Bash(*gh api*/reviews*APPROVE*)",
       "PowerShell(*gh api*/reviews*APPROVE*)",
       "Bash(*gh api*graphql*APPROVE*)",
-      "PowerShell(*gh api*graphql*APPROVE*)"
+      "PowerShell(*gh api*graphql*APPROVE*)",
+      "Bash(*gh issue close*)",
+      "PowerShell(*gh issue close*)",
+      "Bash(*gh api*closeIssue*)",
+      "PowerShell(*gh api*closeIssue*)",
+      "Bash(*gh api*state*closed*)",
+      "PowerShell(*gh api*state*closed*)"
     ]
   }
 }
