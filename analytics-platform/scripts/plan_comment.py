@@ -156,8 +156,10 @@ def brief_refusals(
     if needs_clarification(brief):
         script = "uv run python analytics-platform/scripts/briefs.py"
         steps = (
-            f"Fetch it with '{script} fetch {issue} <file>', write in what is settled, and put "
-            f"it back with '{script} update {issue} <file> --yes', which also removes the "
+            f"Fetch it with '{script} fetch {issue} <file>', write in what is settled and check "
+            f"it with '{script} validate <file>'. '{script} update {issue} <file>' shows the "
+            f"change without making it, and "
+            f"'{script} update {issue} <file> --yes' makes it, which also removes the "
             f"'{CLARIFICATION_LABEL}' label."
             if issue is not None
             else "Write in what is settled before planning it."
