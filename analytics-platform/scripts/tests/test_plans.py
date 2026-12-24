@@ -366,9 +366,9 @@ def test_show_says_when_the_plan_is_for_an_earlier_brief(
         (issue(text=make_brief(What_is_needed="Unknown: vague")), "What is needed: vague"),
         (
             issue(text=make_brief(What_is_needed="Unknown: vague")),
-            "briefs.py fetch 12 <file>', write in what is settled, and put it back with "
-            "'uv run python analytics-platform/scripts/briefs.py update 12 <file> --yes', which "
-            "also removes the 'needs-clarification' label",
+            "briefs.py update 12 <file>' shows the change without making it, and "
+            "'uv run python analytics-platform/scripts/briefs.py update 12 <file> --yes' makes it, "
+            "which also removes the 'needs-clarification' label",
         ),
         (
             issue(labels=[{"name": "request"}, {"name": "needs-clarification"}]),
