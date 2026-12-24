@@ -308,7 +308,7 @@ def forbidden(args: Sequence[str], body: str | None) -> str:
 def run(root: Path, *args: str, gh: briefs.Gh = forbidden) -> int:
     """Run the command line, naming files relative to the folder."""
     words = [str(root / arg) if arg.endswith(".md") else arg for arg in args]
-    return briefs.main(["--root", str(root), *words], gh)
+    return briefs.main(["--root", str(root), *words], gh, lambda folder: "owner/demo")
 
 
 def test_validate_reports_each_file(root: Path, capsys: pytest.CaptureFixture[str]) -> None:
@@ -329,13 +329,25 @@ def test_validate_reports_each_file(root: Path, capsys: pytest.CaptureFixture[st
 
 
 def test_preview_calls_nothing(root: Path, capsys: pytest.CaptureFixture[str]) -> None:
-    """It works without GitHub and warns that the issue is public."""
+    """It works without GitHub, names the repository and warns that the issue is public."""
     assert run(root, "issue", "brief.md") == 0
 
     out = capsys.readouterr().out
-    assert "Title: Why are people leaving?\nLabels: request\n" in out
+    assert "Repository: owner/demo\nTitle: Why are people leaving?\nLabels: request\n" in out
+    assert "--yes to create it in owner/demo" in out
     assert "nothing was created" in out
     assert "public" in out
+
+
+def test_unclear_repository_refuses(root: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    """With no repository settled, even the preview stops, so nothing is shown as going anywhere."""
+
+    def unclear(folder: Path) -> str:
+        raise briefs.RefusedError(["this checkout's remotes name 2 repositories"])
+
+    words = ["--root", str(root), "issue", str(root / "brief.md")]
+    assert briefs.main(words, forbidden, unclear) == 1
+    assert "no issue was created:\n  this checkout's remotes name 2" in capsys.readouterr().err
 
 
 def test_issue_is_created_once(root: Path, capsys: pytest.CaptureFixture[str]) -> None:

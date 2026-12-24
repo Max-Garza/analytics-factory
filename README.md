@@ -189,7 +189,10 @@ pull request can merge.
    Commit both files to the default branch, through a pull request as in [Workflow](#workflow).
    Approvals are checked against the registry there, so a change left on a branch does not count.
 4. Install the [`gh`](https://cli.github.com) CLI, version 2.108.0 or later, and sign in with
-   `gh auth login`. Older versions cannot create sub-issues.
+   `gh auth login`. Older versions cannot create sub-issues. If the checkout has more than one
+   GitHub remote, such as a copy that also tracks the original, choose the one requests belong to
+   with `gh repo set-default <owner/name>`: the scripts refuse until it is chosen, because `gh`
+   would otherwise pick one itself.
 5. Protect `main` with the ruleset, as in [Workflow](#workflow). It makes the `check` and `work`
    checks required.
 6. Allow the work check to run. It uses `pull_request_target`, which GitHub blocks on public

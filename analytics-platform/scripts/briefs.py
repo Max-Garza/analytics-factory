@@ -11,13 +11,14 @@ import argparse
 import json
 import subprocess
 import sys
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from pathlib import Path
 
 import plan_comment
 import request_issue
 from analytics_core import find_repo_root
 from brief_format import Brief, validate_brief
+from github_repo import target_repo
 from operations import RefusedError
 from protect_main import Gh, run_gh
 from registry import DOMAIN_REGISTRY, TASK_REGISTRY, Registry, parse_registry
@@ -91,13 +92,15 @@ def validate(paths: Sequence[Path], registry: Registry) -> bool:
     return valid
 
 
-def publish(path: Path, registry: Registry, apply: bool, gh: Gh = run_gh) -> None:
+def publish(path: Path, registry: Registry, apply: bool, repo: str, gh: Gh = run_gh) -> None:
     """Show the issue for one brief, or create it.
 
     Args:
         path: The brief.
         registry: Parsed registries.
         apply: Create the issue; otherwise only print it, without calling GitHub.
+        repo: The repository, as ``owner/name``, that ``gh`` creates the issue in. The preview
+            names it, so the requester can see where the issue will be public.
         gh: Runs one ``gh`` command.
 
     Raises:
@@ -108,8 +111,9 @@ def publish(path: Path, registry: Registry, apply: bool, gh: Gh = run_gh) -> Non
         raise RefusedError([f"{path}: {problem}" for problem in problems])
     draft = request_issue.build_draft(brief, text, registry)
     if not apply:
+        print(f"Repository: {repo}")
         print(f"Title: {draft.title}\nLabels: {', '.join(draft.labels)}\n\n{draft.body}")
-        print("Preview only: nothing was created. Run again with --yes to create the issue.")
+        print(f"Preview only: nothing was created. Run again with --yes to create it in {repo}.")
         print("The issue is public: check that every name, address and figure is fictional.")
         return
     try:
@@ -240,8 +244,18 @@ def _create(draft: request_issue.Draft, text: str, gh: Gh) -> str:
     return gh(create, draft.body).strip()
 
 
-def main(argv: Sequence[str] | None = None, gh: Gh = run_gh) -> int:
-    """Parse the command line and run it."""
+def main(
+    argv: Sequence[str] | None = None,
+    gh: Gh = run_gh,
+    repo: Callable[[Path], str] = target_repo,
+) -> int:
+    """Parse the command line and run it.
+
+    Args:
+        argv: The arguments; the process's own by default.
+        gh: Runs one ``gh`` command.
+        repo: Finds the repository ``gh`` acts on from a folder; see ``github_repo``.
+    """
     args = build_parser().parse_args(argv)
     try:
         registry = read_registry(args.root or find_repo_root(Path(__file__)))
@@ -252,7 +266,7 @@ def main(argv: Sequence[str] | None = None, gh: Gh = run_gh) -> int:
         elif args.command == "update":
             update(args.number, args.file, registry, args.yes, gh)
         else:
-            publish(args.file, registry, args.yes, gh)
+            publish(args.file, registry, args.yes, repo(Path.cwd()), gh)
         return 0
     except RefusedError as refused:
         outcome = {"issue": "no issue was created", "fetch": "nothing was written"}

@@ -142,7 +142,7 @@ class Journey:
 
     def briefs(self, *words: str) -> int:
         """Run ``briefs.py``."""
-        return briefs.main(["--root", str(self.root), *words], self.gh)
+        return briefs.main(["--root", str(self.root), *words], self.gh, lambda folder: "owner/demo")
 
     def plans(self, *words: str) -> int:
         """Run ``plans.py``."""
