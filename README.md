@@ -193,8 +193,8 @@ pull request can merge.
 5. Protect `main` with the ruleset, as in [Workflow](#workflow). It makes the `check` and `work`
    checks required.
 6. Allow the work check to run. It uses `pull_request_target`, which GitHub blocks on public
-   repositories by default, so until it is allowed no pull request can merge.
-   [The platform README](analytics-platform/README.md#work) says how.
+   repositories by default, so until it is allowed no pull request can merge, and its runs end in
+   `startup_failure`. [The platform README](analytics-platform/README.md#work) says how.
 
 Then follow a request through by hand. Until the demo is cleared, the walk in
 `_example-requests/README.md` takes you through each path a request can take.
