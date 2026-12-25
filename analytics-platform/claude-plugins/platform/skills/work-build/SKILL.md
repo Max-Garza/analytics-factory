@@ -86,8 +86,10 @@ The body has the line `Work for #14`, with no closing keyword, and a `## Spec` s
 
 ## 4. Settle each open question
 
-Repeat each question in the `## Spec` section as a list item, with its answer on the same line or
-indented below it. An answer may come only from:
+Repeat each question in the `## Spec` section as a list item, word for word as the sub-issue gives
+it, with its answer on the same line or indented below it. Keeping or leaving out who it is for, such
+as `For the requester:`, are both fine; any other change in its words, and the check finds it
+missing. An answer may come only from:
 
 - the plan, the catalog or the domain's documents
 - the maintainer, in this session

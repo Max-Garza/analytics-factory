@@ -166,7 +166,8 @@ TYPES = (
     ),
     RequestType(
         "Something looks wrong",
-        "They have seen a number, report or record they do not believe.",
+        "They have seen a number, report or record they do not believe, even if all they want is to"
+        " know why.",
         (
             ("where", "Where exactly did they see it?"),
             ("shown and expected", "What does it show, and what did they expect instead?"),
@@ -465,7 +466,8 @@ def _format_reference() -> str:
         "  nothing else in that section. The reason is required.",
         "- When only part of an answer is known, write that part first. End the section with one",
         "  `Not known: <what is missing>`, naming every missing point after it. The issue lists",
-        '  these points, so do not put them in other words such as "it is unclear".',
+        '  these points, so do not put them in other words such as "it is unclear". Name each',
+        "  point once, in the section that asks for it, even if another section touches on it.",
         f"- The title and `{REQUESTER}` cannot be unknown. A name or an email address is enough;",
         "  leave out the line you do not have.",
         "- `Contact` is only for a requester who passes on someone else's request. If they cannot",
