@@ -145,10 +145,22 @@ def test_questions_are_read_from_the_sub_issue() -> None:
         (f"- {QUESTION}\n  No.", f"does not repeat the question: {OTHER}"),
         (f"- {QUESTION}\n- {OTHER} Returns.", f"does not answer the question: {QUESTION}"),
         (f"- {QUESTION}\nNo.\n- {OTHER} Returns.", f"does not answer the question: {QUESTION}"),
+        ("- Do returns count?\n  No.\n- which table holds returns? Returns.", ""),
+        (
+            "- Do returns count?\n- Which table holds returns? Returns.",
+            f"does not answer the question: {QUESTION}",
+        ),
+        (
+            "- Returns count?\n  No.\n- Which table holds returns? Returns.",
+            f"does not repeat the question: {QUESTION}",
+        ),
     ],
 )
 def test_each_question_needs_an_answer(spec: str, problem: str) -> None:
-    """On its line or on the indented lines below it; a line that is not indented is no answer."""
+    """On its line or on the indented lines below it; a line that is not indented is no answer.
+
+    The item may leave out who the question is for.
+    """
     problems = lifecycle.spec_problems(f"## Spec\n\n{spec}\n", [QUESTION, OTHER])
 
     assert problems == ([f"the spec section {problem}"] if problem else [])

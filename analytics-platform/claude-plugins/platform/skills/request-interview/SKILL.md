@@ -52,7 +52,9 @@ A gap that is written down can be filled later. An invented answer gets built.
 
 Let them describe it first. Work out which request types fit. There can be several, but add one only
 for a separate outcome, not for the form another one takes: a warning that names people is not also
-a list. Say them in plain words and ask if that is right, for example: "So you want something to
+a list. A number, report or record they do not believe is "Something looks wrong", even when all
+they want is an explanation; the explanation is the form it takes, not also "Answer a question".
+Say them in plain words and ask if that is right, for example: "So you want something to
 check each week, and also a summary sent out each month?" Use what they correct you to.
 
 If the types are still unclear after one follow-up, record them as unknown and skip the questions

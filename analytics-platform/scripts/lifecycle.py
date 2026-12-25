@@ -48,6 +48,8 @@ _CLOSING = re.compile(
 _COMMENT = re.compile(r"<!--.*?-->", re.DOTALL)
 _HEADING = re.compile(r"^(#{1,6})[ \t]+(.*?)[ \t#]*$")
 _ITEM = re.compile(r"^[-*][ \t]+(.*)$")
+# Who a sub-issue's question is for, as the plan approval writes it before the question itself.
+_ADDRESSEE = re.compile(r"^for the [^:]+:\s*", re.IGNORECASE)
 _TASK = re.compile(r"^\*\*([a-z0-9-]+)\*\*, domain \*\*", re.MULTILINE)
 _MENTION = re.compile(r"@(?=[\w-])")
 # Terminal colour and cursor codes, which tools such as dbt print and a comment shows as noise.
@@ -281,7 +283,8 @@ def spec_problems(body: str, questions: Sequence[str]) -> list[str]:
     """Say which open questions a pull request's spec section leaves missing or unanswered.
 
     Each question is repeated as a list item that starts with its text. The answer follows on the
-    same line or on the indented lines below it.
+    same line or on the indented lines below it. The item may leave out who the question is for,
+    such as ``For the requester:``, since the question says the same without it.
 
     Args:
         body: The pull request's body.
@@ -293,13 +296,17 @@ def spec_problems(body: str, questions: Sequence[str]) -> list[str]:
     items = _answers(spec_section(body))
     problems = []
     for question in questions:
-        wanted = _plain(question)
-        found = [(first, rest) for first, rest in items if _plain(first).startswith(wanted)]
+        found = [
+            (first, rest, form)
+            for first, rest in items
+            for form in (question, _ADDRESSEE.sub("", question.strip()))
+            if form.strip() and _plain(first).startswith(_plain(form))
+        ]
         if not found:
             problems.append(f"the spec section does not repeat the question: {question}")
             continue
-        first, rest = found[0]
-        inline = " ".join(first.split())[len(" ".join(question.split())) :]
+        first, rest, form = found[0]
+        inline = " ".join(first.split())[len(" ".join(form.split())) :]
         answer = f"{inline.strip(' :-')} {rest}".strip()
         if not answer:
             problems.append(f"the spec section does not answer the question: {question}")

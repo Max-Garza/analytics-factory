@@ -262,7 +262,8 @@ Work for #14
 ```
 
 It uses no closing keyword such as `Closes #14`, so that merging does not close the sub-issue before
-its work is verified. Its `Spec` section repeats each question the sub-issue lists, with the answer.
+its work is verified. Its `Spec` section repeats each question the sub-issue lists, word for word, with the answer; who
+the question is for, such as `For the requester:`, may be left out.
 A sub-issue has one open pull request at a time; a fix after a failure is a new one.
 
 The [work check](../.github/workflows/work-check.yml), a required check, runs the default branch's
