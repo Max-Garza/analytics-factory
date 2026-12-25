@@ -35,6 +35,7 @@ risks:
 questions:
   - ask: <what is not settled>
     to: requester
+    about: [<short-name>]
 ```
 
 Not in the file, as scripts work them out: the order, what blocks what, the flags for
@@ -112,6 +113,7 @@ YAML reads what is before the colon as a field.
 |---|---|---|
 | `ask` | yes | The question. |
 | `to` | yes | `requester` for a definition or the scope; otherwise `code-owner`. |
+| `about` |  | A list. The `id` of each piece of work whose pull request needs the answer. Leave it out if all of them do. |
 
 ## `definitions` of a piece of work
 

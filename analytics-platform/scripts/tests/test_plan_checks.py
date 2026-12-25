@@ -287,6 +287,16 @@ def test_a_difference_needs_an_answer(check) -> None:
     assert check(reused=reused, questions=question).problems == ()
 
 
+def test_a_question_names_only_work_in_the_plan(check) -> None:
+    """Its `about` lists identifiers of the plan's work, so a typo cannot hide a question."""
+    use = report(reads=["model:fct_orders.order_id"])
+    known = [{"ask": "Who reads it?", "to": "requester", "about": ["report"]}]
+    unknown = [{"ask": "Who reads it?", "to": "requester", "about": ["reprot"]}]
+
+    assert check(use, questions=known).problems == ()
+    assert "'reprot' in 'about' is not a piece of work here" in found(check(use, questions=unknown))
+
+
 def test_known_problems_are_quoted(check) -> None:
     """A limitation nobody recorded may be made up."""
     problem = {

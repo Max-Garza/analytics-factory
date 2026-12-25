@@ -154,12 +154,22 @@ def test_questions_are_read_from_the_sub_issue() -> None:
             "- Returns count?\n  No.\n- Which table holds returns? Returns.",
             f"does not repeat the question: {QUESTION}",
         ),
+        (
+            f"- {QUESTION}\n  Not answered yet.\n- {OTHER} Returns.",
+            f"does not answer the question: {QUESTION}",
+        ),
+        (f"- {QUESTION} TBD\n- {OTHER} Returns.", f"does not answer the question: {QUESTION}"),
+        (
+            f"- {QUESTION}\n  No.\n- {OTHER}\n  Waiting for an answer.",
+            f"does not answer the question: {OTHER}",
+        ),
+        (f"- {QUESTION}\n  Not yet, but yes.\n- {OTHER} Open to all.", ""),
     ],
 )
 def test_each_question_needs_an_answer(spec: str, problem: str) -> None:
     """On its line or on the indented lines below it; a line that is not indented is no answer.
 
-    The item may leave out who the question is for.
+    The item may leave out who the question is for. Saying there is no answer yet is no answer.
     """
     problems = lifecycle.spec_problems(f"## Spec\n\n{spec}\n", [QUESTION, OTHER])
 

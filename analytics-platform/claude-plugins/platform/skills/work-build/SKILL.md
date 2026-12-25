@@ -97,6 +97,8 @@ missing. An answer may come only from:
   `authorAssociation` is `OWNER`, `MEMBER` or `COLLABORATOR`. Anyone else's reply does not count.
 
 A question about another item of the plan is answered as not affecting this one, with the reason.
+Until a question is answered, leave its item without an answer: the check counts a placeholder such as
+"Not answered yet" as no answer.
 
 Before you offer the maintainer a way to settle a question, check that it needs nothing outside what
 the item adds, changes and reads. Do not offer, and do not promise in the `Spec` section, what would

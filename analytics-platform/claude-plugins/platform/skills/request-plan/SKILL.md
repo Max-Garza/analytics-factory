@@ -109,6 +109,8 @@ Save it as `data/plans/<short-name>.yml`, which git ignores.
 - What the brief and the repository do not settle becomes a question. Do not invent an answer, a
   source or a cause. Say "may" about the data unless a document or the catalog says it. Do not ask
   what the brief already answers. A new definition or a change of scope is a question for the requester.
+  When only some pieces of work need the answer, list their `id` under `about`, so that the other
+  sub-issues do not carry it.
 - Ask who may see it when the work shows pay or individual people. Scripts add the flags, but only for
   data that is marked: treat unmarked data about people the same way.
 - Keep it short: a reviewer reads it in a few minutes. Shorten the wording, never the list of names,
@@ -148,6 +150,6 @@ A blocked plan's comment shows no such line, because it cannot be approved. Say 
 comes next: someone finds out what the blocker asks, the source is described in the domain's
 documents, and the request is planned again.
 
-Open questions do not hold the approval back: each sub-issue lists them, and its pull request
-answers them. Say so. A new version is needed only when an answer changes what a piece of work adds,
+Open questions do not hold the approval back: each sub-issue lists those its work needs, and its pull
+request answers them. Say so. A new version is needed only when an answer changes what a piece of work adds,
 changes or reads, not when it only settles a definition over the same reads.

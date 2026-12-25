@@ -12,7 +12,15 @@ from dataclasses import dataclass, replace
 
 from brief_format import normalize, validate_brief
 from plan_checks import Review
-from plan_format import DIFFERS, KNOWN_PROBLEM, Plan, WorkItem, read_plan, to_data
+from plan_format import (
+    DIFFERS,
+    KNOWN_PROBLEM,
+    Plan,
+    Question,
+    WorkItem,
+    read_plan,
+    to_data,
+)
 from registry import Registry
 from request_issue import (
     CLARIFICATION_LABEL,
@@ -425,8 +433,16 @@ def _visible(plan: Plan, review: Review, stamp: Stamp) -> str:
         [f"- **{each.term}:** {each.means}" for each in dict.fromkeys(terms)],
     )
     lines += _section("Risks", [f"- {risk}" for risk in plan.risks])
-    lines += _section("Questions", [f"- For the {q.to}: {q.ask}" for q in plan.questions])
+    lines += _section("Questions", [_question_line(q, numbers) for q in plan.questions])
     return "\n".join(lines)
+
+
+def _question_line(question: Question, numbers: Mapping[str, int]) -> str:
+    """Write a question, with the numbers of the work that needs it when that is not all."""
+    about = sorted(numbers[name] for name in question.about if name in numbers)
+    if not about or len(about) == len(numbers):
+        return f"- For the {question.to}: {question.ask}"
+    return f"- For the {question.to}, about work {', '.join(map(str, about))}: {question.ask}"
 
 
 def _section(title: str, lines: Sequence[str]) -> list[str]:

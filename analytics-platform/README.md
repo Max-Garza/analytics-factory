@@ -200,7 +200,8 @@ The same command works by hand; without `--yes` it only shows what it would do. 
 only if the comment is unedited, newer than the plan, and the brief is unchanged. Every domain with
 work needs one from its code owners, as `domains/registry.yml` on the default branch lists them. The
 person who posted the plan may approve it. Questions in the plan do not stop it: each sub-issue lists
-them, to answer in its pull request's spec section. A plan with nothing to build is approved and creates nothing;
+those its work needs, all of them unless a question's `about` names the work, to answer in its pull
+request's spec section. A plan with nothing to build is approved and creates nothing;
 a blocked plan cannot be approved.
 
 With `--reply`, as the workflow runs it, it also comments on the request: which sub-issues it created,
@@ -263,7 +264,8 @@ Work for #14
 
 It uses no closing keyword such as `Closes #14`, so that merging does not close the sub-issue before
 its work is verified. Its `Spec` section repeats each question the sub-issue lists, word for word, with the answer; who
-the question is for, such as `For the requester:`, may be left out.
+the question is for, such as `For the requester:`, may be left out. A placeholder such as
+`Not answered yet` is no answer.
 A sub-issue has one open pull request at a time; a fix after a failure is a new one.
 
 The [work check](../.github/workflows/work-check.yml), a required check, runs the default branch's

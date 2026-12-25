@@ -128,6 +128,10 @@ def _identifier_problems(plan: Plan) -> Iterator[str]:
             yield f"{name}: an identifier is lowercase words joined by hyphens"
         if ids.count(name) > 1:
             yield f"{name}: two pieces of work have this identifier"
+    for question in plan.questions:
+        for name in question.about:
+            if name not in ids:
+                yield f"question '{question.ask}': '{name}' in 'about' is not a piece of work here"
     delivered: dict[str, str] = {}
     for item in plan.work:
         for name in dict.fromkeys((*item.adds, *item.changes)):

@@ -139,6 +139,12 @@ PLAN_FIELDS = (
                 True,
                 options=(REQUESTER, CODE_OWNER),
             ),
+            Field(
+                "about",
+                "texts",
+                "The `id` of each piece of work whose pull request needs the answer. Leave it out "
+                "if all of them do.",
+            ),
         ),
     ),
 )
@@ -204,10 +210,11 @@ class Blocker:
 
 @dataclass(frozen=True)
 class Question:
-    """Something a person must settle."""
+    """Something a person must settle, and the pieces of work that need it; none means all."""
 
     ask: str
     to: str
+    about: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -428,4 +435,5 @@ risks:
 questions:
   - ask: <what is not settled>
     to: requester
+    about: [<short-name>]
 """
