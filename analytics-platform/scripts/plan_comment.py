@@ -194,6 +194,9 @@ def reviewers(plan: Plan, domains: Sequence[str], registry: Registry) -> tuple[s
 def build_comment(plan: Plan, review: Review, stamp: Stamp, owners: Sequence[str]) -> str:
     """Build the comment that posts a plan.
 
+    A blocked plan cannot be approved, so its comment shows no approval line: it asks for the
+    missing data instead, which a later version of the plan takes in.
+
     Args:
         plan: A plan without problems.
         review: What the checks worked out for it.
@@ -202,11 +205,18 @@ def build_comment(plan: Plan, review: Review, stamp: Stamp, owners: Sequence[str
     """
     text = _render(plan, review, stamp)
     fingerprint = _fingerprint(text)
-    return (
-        f"{' '.join(owners)}: please review plan {stamp.version}. Nothing is to be built until it "
-        f"is approved. To approve it, comment:\n\n```\n{approval(fingerprint)}\n```\n\n"
-        f"{_MARKER}{fingerprint}{_MARKER_END}\n\n{text}"
-    )
+    if plan.blockers:
+        opening = (
+            f"{' '.join(owners)}: plan {stamp.version} is blocked, because data is missing, so it "
+            "cannot be approved and nothing will be built. Please help find what is missing below. "
+            "Once a domain document describes where it is, the request is planned again.\n\n"
+        )
+    else:
+        opening = (
+            f"{' '.join(owners)}: please review plan {stamp.version}. Nothing is to be built until "
+            f"it is approved. To approve it, comment:\n\n```\n{approval(fingerprint)}\n```\n\n"
+        )
+    return f"{opening}{_MARKER}{fingerprint}{_MARKER_END}\n\n{text}"
 
 
 def approval(fingerprint: str) -> str:

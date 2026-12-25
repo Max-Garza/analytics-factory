@@ -168,7 +168,7 @@ What `check` works out, so that nobody has to remember it:
 - **Flags:** `pay` and `personal` come from `sensitivity` marks beside models, columns and metrics, and
   pass on to everything built on them. No mark means that nobody marked it, not that it is safe.
 - **Blocked:** if no loaded table or domain document has the data, the plan asks a person and holds no
-  work.
+  work. Its comment shows no approval line, since a blocked plan cannot be approved.
 - **Doubt:** when something looks wrong, the first plan only finds out why. Work that relies on it waits
   for the next version.
 

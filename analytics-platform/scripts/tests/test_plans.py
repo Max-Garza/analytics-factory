@@ -175,6 +175,20 @@ def test_every_kind_of_plan_can_be_posted(comment: Callable[..., str]) -> None:
     assert read_comment(comment(nothing))[0] and read_comment(comment(blocked))[0]
 
 
+def test_a_blocked_plan_offers_no_approval(comment: Callable[..., str]) -> None:
+    """It cannot be approved, so its comment asks for the data instead of an approval."""
+    blocked = (
+        "summary: No data.\nblockers:\n  - missing: Training.\n    ask: Who holds it?\n"
+        "    looked_in: [domains/alpha/README.md]\n"
+    )
+    text = comment(blocked)
+
+    assert text.startswith("@alpha-owner: plan 1 is blocked, because data is missing")
+    assert "cannot be approved" in text
+    assert "/approve-plan" not in text
+    assert "/approve-plan" in comment()
+
+
 class FakeGh:
     """Stands in for ``gh``: holds issues and records what was asked of it."""
 

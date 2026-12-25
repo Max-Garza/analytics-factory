@@ -144,6 +144,10 @@ If it is refused, pass on the reason and leave the file where it is. Give them t
 and say that a code owner of each domain with work approves it by posting the line the comment shows.
 Sub-issues are then created without you.
 
+A blocked plan's comment shows no such line, because it cannot be approved. Say so, and say what
+comes next: someone finds out what the blocker asks, the source is described in the domain's
+documents, and the request is planned again.
+
 Open questions do not hold the approval back: each sub-issue lists them, and its pull request
 answers them. Say so. A new version is needed only when an answer changes what a piece of work adds,
 changes or reads, not when it only settles a definition over the same reads.
