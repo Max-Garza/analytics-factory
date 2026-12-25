@@ -50,6 +50,12 @@ _HEADING = re.compile(r"^(#{1,6})[ \t]+(.*?)[ \t#]*$")
 _ITEM = re.compile(r"^[-*][ \t]+(.*)$")
 # Who a sub-issue's question is for, as the plan approval writes it before the question itself.
 _ADDRESSEE = re.compile(r"^for the [^:]+:\s*", re.IGNORECASE)
+# An answer that only says there is none yet, as a draft's spec section may hold.
+_PLACEHOLDER = re.compile(
+    r"(not (yet )?(answered|settled|known)( yet)?|unanswered|open|pending|waiting( for)?( an)? "
+    r"answers?|to be (decided|confirmed|answered)|tb[acd]|todo|\?+)[\s.!]*",
+    re.IGNORECASE,
+)
 _TASK = re.compile(r"^\*\*([a-z0-9-]+)\*\*, domain \*\*", re.MULTILINE)
 _MENTION = re.compile(r"@(?=[\w-])")
 # Terminal colour and cursor codes, which tools such as dbt print and a comment shows as noise.
@@ -284,7 +290,8 @@ def spec_problems(body: str, questions: Sequence[str]) -> list[str]:
 
     Each question is repeated as a list item that starts with its text. The answer follows on the
     same line or on the indented lines below it. The item may leave out who the question is for,
-    such as ``For the requester:``, since the question says the same without it.
+    such as ``For the requester:``, since the question says the same without it. An answer that
+    only says there is none yet, such as ``Not answered yet.``, is no answer.
 
     Args:
         body: The pull request's body.
@@ -308,7 +315,7 @@ def spec_problems(body: str, questions: Sequence[str]) -> list[str]:
         first, rest, form = found[0]
         inline = " ".join(first.split())[len(" ".join(form.split())) :]
         answer = f"{inline.strip(' :-')} {rest}".strip()
-        if not answer:
+        if not answer or _PLACEHOLDER.fullmatch(answer):
             problems.append(f"the spec section does not answer the question: {question}")
     return problems
 

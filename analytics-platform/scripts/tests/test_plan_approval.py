@@ -342,6 +342,42 @@ def test_a_sub_issue_says_its_track_and_how_to_link_to_it(
     assert "spec section" not in without and read_questions(without) == ()
 
 
+def test_a_question_about_some_work_goes_only_to_their_sub_issues(
+    plan_comment_for: Callable[..., str],
+) -> None:
+    """A question that names its work is asked only where the answer is needed."""
+    scoped = CHAIN.replace(
+        "  - {ask: Do returns count?, to: requester}\n",
+        "  - {ask: Do returns count?, to: requester, about: [second]}\n"
+        "  - {ask: Who reads it?, to: code-owner}\n",
+    )
+    body = plan_comment_for(scoped)
+    posted = posted_from(body)
+    first, second, _ = (
+        render(item, posted, posted.review, "ad_hoc")[1] for item in posted.review.order
+    )
+
+    assert read_questions(first) == ("For the code-owner: Who reads it?",)
+    assert read_questions(second) == (
+        "For the requester: Do returns count?",
+        "For the code-owner: Who reads it?",
+    )
+    assert "- For the requester, about work 2: Do returns count?" in body
+    assert "- For the code-owner: Who reads it?" in body
+    assert posted.plan.questions[0].about == ("second",)
+
+
+def test_a_sub_issue_without_its_own_questions_asks_for_no_spec_answers(
+    plan_comment_for: Callable[..., str],
+) -> None:
+    """When every question is about other work, the sub-issue lists none."""
+    scoped = CHAIN.replace("to: requester}", "to: requester, about: [third]}")
+    posted = posted_from(plan_comment_for(scoped))
+    _, first = render(posted.review.order[0], posted, posted.review, "ad_hoc")
+
+    assert read_questions(first) == () and "spec section" not in first
+
+
 def existing(item: str, posted: Posted, **changes: object) -> SubIssue:
     """A sub-issue that matches the item as posted."""
     work = [each for each in posted.review.order if each.id == item]

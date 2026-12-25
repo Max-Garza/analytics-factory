@@ -15,7 +15,7 @@ from brief_format import normalize
 from lifecycle import QUESTIONS_HEADING, stages, work_line
 from plan_checks import Review, overlaps
 from plan_comment import APPROVE, SHORT_FINGERPRINT, Comment, Posted, Request, brief_fingerprint
-from plan_format import Plan, WorkItem
+from plan_format import Plan, Question, WorkItem
 from registry import Registry
 from request_issue import LABEL
 
@@ -250,7 +250,7 @@ def render(
     fingerprint = hashlib.sha256(normalize(f"{item.title}\n{content}").encode()).hexdigest()
     link = posted.comment.url if posted.comment and posted.comment.url else "on the request"
     head = f"Part of #{posted.stamp.issue}, plan {posted.stamp.version}: {link}"
-    how = _lifecycle(track, bool(posted.plan.questions))
+    how = _lifecycle(track, bool(_questions_for(item, posted.plan)))
     marker = f"<!-- request-work: {posted.stamp.issue}/{item.id} {fingerprint} -->"
     body = f"{head}\n\n{content}\n\n{how}\n\n{marker}\n"
     return item.title, numbered(body, number) if number is not None else body
@@ -301,10 +301,16 @@ def _content(item: WorkItem, plan: Plan, review: Review) -> str:
     if item.definitions:
         lines += ["", "**Definitions**", ""]
         lines += [f"- **{each.term}:** {each.means}" for each in item.definitions]
-    if plan.questions:
+    questions = _questions_for(item, plan)
+    if questions:
         lines += ["", QUESTIONS_HEADING, ""]
-        lines += [f"- For the {each.to}: {each.ask}" for each in plan.questions]
+        lines += [f"- For the {each.to}: {each.ask}" for each in questions]
     return "\n".join(lines)
+
+
+def _questions_for(item: WorkItem, plan: Plan) -> list[Question]:
+    """Return the plan's questions whose answer this item's pull request needs."""
+    return [each for each in plan.questions if not each.about or item.id in each.about]
 
 
 def _model_facts(item: WorkItem) -> list[tuple[str, str]]:

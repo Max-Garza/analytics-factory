@@ -59,8 +59,8 @@ Each step reads what the one before it left on GitHub, never a conversation:
   comment counts only once the brief is updated.
 - **The plan** is a comment on the request. Each version is a new comment, with a fingerprint that
   its approval names.
-- **The work** is the sub-issues. Each says what its piece adds, changes and reads, and which
-  questions its pull request must answer.
+- **The work** is the sub-issues. Each says what its piece adds, changes and reads, and which of the
+  plan's questions its pull request must answer.
 - **The stage** of a sub-issue is worked out from evidence: its pull request, the checks, the merge
   and the run after it. No label or comment sets it, and closing a sub-issue by hand does not make
   it done. Each sub-issue's status comment only displays it.
@@ -75,7 +75,7 @@ brief or the plan takes their words in:
 | The brief is too vague | The issue is labeled `needs-clarification`, mentions the code owners and cannot be planned | Settle the gaps with the requester, then [update the brief](../README.md#clarifying-a-request) |
 | No source has the data | The plan is blocked: it asks a question and holds no work | Answer it, or raise the missing data as a request of its own |
 | The plan needs a change | Someone asks for it in a comment | Plan again; the new version says under `changed` what is new, and only it can be approved |
-| The plan has questions | The approval goes ahead; each sub-issue lists them | Answer them in the pull request's `Spec` section, or in a new plan version |
+| The plan has questions | The approval goes ahead; each sub-issue lists those its work needs | Answer them in the pull request's `Spec` section, or in a new plan version |
 | Nothing needs building | Finished work already answers the request | Approve the plan, which creates nothing, and close the request |
 | A check after the merge fails | The sub-issue stays open, blocked at that stage, and the work after it waits | Fix it in a new pull request for the same sub-issue |
 
