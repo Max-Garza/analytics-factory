@@ -285,8 +285,8 @@ def _answers(section: str) -> list[tuple[str, str]]:
     return [(first, " ".join(rest)) for first, rest in items]
 
 
-def spec_problems(body: str, questions: Sequence[str]) -> list[str]:
-    """Say which open questions a pull request's spec section leaves missing or unanswered.
+def spec_answers(body: str, questions: Sequence[str]) -> list[tuple[str, str | None]]:
+    """Read the answer a pull request's spec section gives to each open question.
 
     Each question is repeated as a list item that starts with its text. The answer follows on the
     same line or on the indented lines below it. The item may leave out who the question is for,
@@ -298,10 +298,11 @@ def spec_problems(body: str, questions: Sequence[str]) -> list[str]:
         questions: The questions its sub-issue lists.
 
     Returns:
-        One line per question that is missing or has no answer.
+        Each question with its answer: ``None`` if the question is not repeated, and an empty
+        string if it has no answer.
     """
     items = _answers(spec_section(body))
-    problems = []
+    answers: list[tuple[str, str | None]] = []
     for question in questions:
         found = [
             (first, rest, form)
@@ -310,12 +311,28 @@ def spec_problems(body: str, questions: Sequence[str]) -> list[str]:
             if form.strip() and _plain(first).startswith(_plain(form))
         ]
         if not found:
-            problems.append(f"the spec section does not repeat the question: {question}")
+            answers.append((question, None))
             continue
         first, rest, form = found[0]
         inline = " ".join(first.split())[len(" ".join(form.split())) :]
         answer = f"{inline.strip(' :-')} {rest}".strip()
-        if not answer or _PLACEHOLDER.fullmatch(answer):
+        answers.append((question, "" if _PLACEHOLDER.fullmatch(answer) else answer))
+    return answers
+
+
+def spec_problems(body: str, questions: Sequence[str]) -> list[str]:
+    """Say which open questions a pull request's spec section leaves missing or unanswered.
+
+    ``spec_answers`` says how a question is repeated and answered.
+
+    Returns:
+        One line per question that is missing or has no answer.
+    """
+    problems = []
+    for question, answer in spec_answers(body, questions):
+        if answer is None:
+            problems.append(f"the spec section does not repeat the question: {question}")
+        elif not answer:
             problems.append(f"the spec section does not answer the question: {question}")
     return problems
 
@@ -619,23 +636,36 @@ def result_comment(
 
 
 def delivery_comment(
-    request: int, delivered: Sequence[tuple[Work, int | None]], checked: Mapping[int, Sequence[str]]
+    request: int,
+    delivered: Sequence[tuple[Work, int | None]],
+    checked: Mapping[int, Sequence[str]],
+    answers: Mapping[int, Sequence[tuple[str, str]]] | None = None,
 ) -> str:
     """Write the comment that tells a request its last sub-issue is done.
 
-    It lists each sub-issue and the pull request that delivered it, and each stage that passed with
-    no task check, and asks for the request to be closed once the requester agrees. It mentions
-    nobody, and ends with a hidden marker so it is posted once.
+    It lists each sub-issue and the pull request that delivered it, the answers its spec gave to
+    the open questions, so the requester sees what was settled without opening each pull request,
+    and each stage that passed with no task check, and asks for the request to be closed once the
+    requester agrees. It mentions nobody, and ends with a hidden marker so it is posted once.
 
     Args:
         request: The request issue.
         delivered: Each sub-issue closed as completed, with its latest merged pull request.
         checked: For each sub-issue, the stages for which its task defines a check.
+        answers: For each sub-issue, each open question with the answer its pull request gave.
     """
     lines = ["**Request delivered.** Every sub-issue of this request is done.", ""]
     for work, pull in delivered:
         by = f", by #{pull}" if pull else ""
         lines.append(f"- #{work.number} {work.title}{by}".rstrip())
+    settled = [
+        line
+        for work, _ in delivered
+        for question, answer in (answers or {}).get(work.number, ())
+        for line in (f"- #{work.number}: {' '.join(question.split())}", f"  - {answer}")
+    ]
+    if settled:
+        lines += ["", "Open questions, as the pull requests answered them:", "", *settled]
     gaps = [
         f"- #{work.number}: {', '.join(missing)}, as `{work.task}` defines no check for them"
         for work, _ in delivered

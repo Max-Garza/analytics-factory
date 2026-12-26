@@ -289,21 +289,23 @@ After each merge, [another workflow](../.github/workflows/work-merged.yml) runs 
 of the sub-issue the merge serves, one step each: publish, verify and monitor for persistent work,
 verify alone for ad hoc work. It stops at the first failure. Its last step comments the result of
 each stage on the sub-issue. When every stage passed, it closes the sub-issue as completed, and when
-that was the request's last open sub-issue, it lists on the request what was delivered and asks for
-the request to be closed once the requester agrees. It never closes the request. Run again, it posts
-nothing new. A failure leaves the sub-issue open, blocked at that stage, and the work waiting for it
-stays blocked until a fix passes.
+that was the request's last open sub-issue, it lists on the request what was delivered, with the
+answers each pull request's spec gave to the open questions, and asks for the request to be closed
+once the requester agrees. It never closes the request. Run again, it posts nothing new. A failure
+leaves the sub-issue open, blocked at that stage, and the work waiting for it stays blocked until a
+fix passes.
 
-Each open sub-issue also has one status comment: its track, each stage as passed, current, waiting or
-blocked, and what the current stage needs. The work check rewrites it each time it runs, and the
-after-merge run when it reports. When a sub-issue becomes done, the after-merge run also rewrites the
-status of each open sub-issue it blocks, saying whether anything else still blocks it, and whether
-an open pull request's work check must be run again with a push or an edit. A run edits the comment
-only when the evidence changed, and removes any copy that a cancelled or concurrent run left. Only a
-copy written by GitHub Actions or by someone with a role on the repository counts. The comment is
-display only: no stage is read from it, editing it changes nothing, and the next run puts it back.
-It is not rewritten when other checks or reviews finish, so `work.py status` gives the latest. For a
-sub-issue made before status comments, preview the comment with `status 14` and write it with:
+Each open sub-issue also has one status comment: its track, each stage as passed, current, waiting
+or blocked, and what the current stage needs. The work check rewrites it each time it runs,
+including when its pull request is closed without a merge, and the after-merge run when it reports.
+When a sub-issue becomes done, the after-merge run also rewrites the status of each open sub-issue
+it blocks, saying whether anything else still blocks it, and whether an open pull request's work
+check must be run again with a push or an edit. A run edits the comment only when the evidence
+changed, and removes any copy that a cancelled or concurrent run left. Only a copy written by GitHub
+Actions or by someone with a role on the repository counts. The comment is display only: no stage is
+read from it, editing it changes nothing, and the next run puts it back. It is not rewritten when
+other checks or reviews finish, so `work.py status` gives the latest. For a sub-issue made before
+status comments, preview the comment with `status 14` and write it with:
 
 ```sh
 uv run python analytics-platform/scripts/work.py status 14 --yes

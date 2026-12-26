@@ -4,10 +4,12 @@ name: work check
 # No AI and no secrets. pull_request_target runs this file and the scripts of the default branch,
 # never the pull request's, so a pull request cannot change what checks it. Only the pull request's
 # number reaches the script. Editing the body runs it again, so answering a question needs no push.
+# Closing it without a merge runs it too, only to rewrite the status so it stops showing the pull
+# request.
 # Its only write is the sub-issue's status comment, which is display only: no stage is read from it.
 on:
   pull_request_target:
-    types: [opened, edited, synchronize, reopened, ready_for_review]
+    types: [opened, edited, synchronize, reopened, ready_for_review, closed]
     branches: [main]
 
 permissions:
