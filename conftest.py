@@ -1,4 +1,4 @@
-"""Fixtures for checks that need a built pipeline.
+"""Fixtures for every test, and for checks that need a built pipeline.
 
 Those checks live beside the models and cubes they cover, and run when ``ANALYTICS_BUILD``
 names the data folder of a finished run, and ``ANALYTICS_CUBE_URL`` a Cube serving it. Without
@@ -13,6 +13,19 @@ from pathlib import Path
 import cube_server
 import duckdb
 import pytest
+
+
+@pytest.fixture(autouse=True)
+def no_git_environment(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Keep git run by a test in that test's own repository.
+
+    A commit hook runs the tests with variables such as ``GIT_INDEX_FILE`` naming the commit's
+    index. Inherited by a test's ``git add`` in a temporary repository, they would write its files
+    into the commit being made.
+    """
+    for name in list(os.environ):
+        if name.startswith("GIT_"):
+            monkeypatch.delenv(name)
 
 
 @pytest.fixture(scope="session")
