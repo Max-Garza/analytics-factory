@@ -233,10 +233,11 @@ def work_commands(job: dict, given: dict[str, str]) -> list[argparse.Namespace]:
 
 
 def test_the_work_check_runs_for_every_change_to_a_pull_request() -> None:
-    """Editing the body counts, so a question can be answered without a push."""
+    """Editing the body counts, so a question can be answered without a push; so does closing."""
+    types = ["opened", "edited", "synchronize", "reopened", "ready_for_review", "closed"]
     assert WORK_CHECK["on"] == {
         "pull_request_target": {
-            "types": ["opened", "edited", "synchronize", "reopened", "ready_for_review"],
+            "types": types,
             "branches": ["main"],
         }
     }

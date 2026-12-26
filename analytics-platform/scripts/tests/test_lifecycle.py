@@ -176,6 +176,16 @@ def test_each_question_needs_an_answer(spec: str, problem: str) -> None:
     assert problems == ([f"the spec section {problem}"] if problem else [])
 
 
+def test_the_answers_are_read_for_each_question() -> None:
+    """None for a question left out, an empty string for one with no answer."""
+    spec = f"## Spec\n\n- {QUESTION}\n  No, they do not.\n"
+    spec += "- Which table holds returns? Not answered yet.\n"
+
+    answers = lifecycle.spec_answers(spec, [QUESTION, OTHER, "Who signs it off?"])
+
+    assert answers == [(QUESTION, "No, they do not."), (OTHER, ""), ("Who signs it off?", None)]
+
+
 def test_without_questions_no_spec_section_is_needed() -> None:
     """The body may leave the section out."""
     assert lifecycle.spec_problems("Work for #14\n", []) == []
@@ -499,7 +509,22 @@ def test_the_delivery_comment_lists_the_work() -> None:
     assert "- #14: verify, monitor, as `apps` defines no check for them" in text
     assert "#15:" not in text
     assert "Close this request once the requester agrees" in text
+    assert "Open questions" not in text
     assert text.endswith(f"{lifecycle.delivery_marker(12)}\n")
+
+
+def test_the_delivery_comment_gives_the_answers_to_open_questions() -> None:
+    """So the requester sees what was settled on their own request."""
+    second = work(AD_HOC, number=15, task="reports", title="Third report")
+    answers = {14: [(QUESTION, "No, they do not.")], 15: []}
+
+    text = lifecycle.delivery_comment(12, [(work(), 101), (second, 102)], {}, answers)
+
+    assert (
+        "Open questions, as the pull requests answered them:\n\n"
+        f"- #14: {QUESTION}\n  - No, they do not.\n\n"
+    ) in text
+    assert "#15: " not in text.split("These stages")[0]
 
 
 @pytest.mark.parametrize(
@@ -507,6 +532,7 @@ def test_the_delivery_comment_lists_the_work() -> None:
     [
         lifecycle.result_comment(work(title="@team"), 101, SHA, ALL_STEPS, {"publish": "@a @b"}),
         lifecycle.delivery_comment(12, [(work(title="Ask @riley"), 101)], {}),
+        lifecycle.delivery_comment(12, [(work(), 101)], {}, {14: [(QUESTION, "Ask @riley <!--")]}),
     ],
 )
 def test_comments_mention_nobody_and_are_read_as_nothing(text: str) -> None:

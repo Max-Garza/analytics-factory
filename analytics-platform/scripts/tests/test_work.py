@@ -195,6 +195,42 @@ def test_without_gh_it_says_what_it_needs(run) -> None:
     assert code == 1 and "this needs the gh CLI" in err
 
 
+def test_a_pull_request_closed_without_a_merge_leaves_the_status(run, github: Any) -> None:
+    """It decides nothing, and the sub-issue's status stops showing it."""
+    github.add_pull(102, ANSWERED)
+    run("check", "102", gh=github)
+    github.pulls[102]["state"] = "CLOSED"
+    github.changes.clear()
+
+    code, out, _ = run("check", "102", gh=github)
+
+    assert code == 0
+    assert out.splitlines()[0] == "#102 was closed without a merge: nothing to check."
+    [status] = statuses(github, 14)
+    assert "#102" not in status
+    assert only_status(github)
+
+
+def test_a_closed_pull_request_of_a_closed_sub_issue_changes_nothing(run, github: Any) -> None:
+    """A sub-issue closed with its request keeps the status it had."""
+    github.add_pull(102, ANSWERED, state="CLOSED")
+    github.issues[14]["state"] = "CLOSED"
+
+    assert run("check", "102", gh=github)[0] == 0
+    assert github.changes == []
+
+
+def test_a_merged_pull_request_is_left_to_the_after_merge_run(run, github: Any) -> None:
+    """Its status is written once the remaining stages have run."""
+    done(github)
+    github.changes.clear()
+
+    code, out, _ = run("check", "101", gh=github)
+
+    assert code == 0 and github.changes == []
+    assert "#101 is merged: the after-merge run reports its stages." in out
+
+
 # The status comment (work-status 1.2)
 
 
@@ -539,6 +575,7 @@ def test_an_ad_hoc_pass_closes_the_last_sub_issue_and_tells_the_request(run, git
     [delivered] = comments(github, 12)
     assert delivered.startswith("**Request delivered.**")
     assert "- #13 First report, by #101\n- #14 Second report, by #102\n" in delivered
+    assert f"- #13: {QUESTION}\n  - No.\n- #14: {QUESTION}\n  - No.\n" in delivered
     assert github.issues[12]["state"] == "OPEN"
     github.changes.clear()
 

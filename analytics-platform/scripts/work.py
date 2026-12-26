@@ -325,6 +325,8 @@ def check(number: int, facts: Facts) -> bool:
     words = ["pr", "view", str(number), "--json", PULL_FIELDS]
     pull = read_pull(json.loads(facts.gh(words, None)))
     lines = lifecycle.read_work_for(pull.body)
+    if pull.state != "OPEN":
+        return closed(number, pull, lines, facts)
     named, named_open, others, blockers = None, False, [], []
     if len(set(lines)) == 1:
         named = facts.work(lines[0])
@@ -346,6 +348,26 @@ def check(number: int, facts: Facts) -> bool:
         own = Check(WORK_CHECK, "FAILURE" if decision.refusals else lifecycle.SUCCESS)
         show_status(lines[0], facts, own=(number, own))
     return not decision.refusals
+
+
+def closed(number: int, pull: Pull, lines: Sequence[int], facts: Facts) -> bool:
+    """Decide nothing for a pull request no longer open, but refresh the status it leaves behind.
+
+    A pull request closed without a merge no longer serves its sub-issue, so the sub-issue's status
+    must stop showing it. A merged one is left to the after-merge run, which writes the status once
+    the remaining stages have run.
+
+    Returns:
+        Always True: a closed pull request has nothing left to pass.
+    """
+    if pull.state == "MERGED":
+        print(f"#{number} is merged: the after-merge run reports its stages.")
+        return True
+    print(f"#{number} was closed without a merge: nothing to check.")
+    named = lines[0] if len(set(lines)) == 1 else None
+    if named and facts.work(named) is not None and facts.issue(named).get("state") == "OPEN":
+        show_status(named, facts)
+    return True
 
 
 def status(number: int, facts: Facts, yes: bool = False) -> Progress:
@@ -541,17 +563,20 @@ def deliver(work: Work, facts: Facts, say: Say = print) -> bool:
     if lifecycle.delivery_marker(work.request) in "\n".join(c.get("body") or "" for c in comments):
         say(f"Request #{work.request} was already told it is delivered.")
         return False
-    delivered, checked = [], {}
+    delivered, checked, answers = [], {}, {}
     for each in sorted(mine, key=lambda item: item["number"]):
         completed = each["number"] == work.number or each.get("stateReason") == "COMPLETED"
         other = facts.work(each["number"]) if completed else None
         if other is None:
             continue
         latest = [pull for pull in other.pulls if pull.state == "MERGED"]
-        pull = max(latest, key=lambda p: (p.merged, p.number)).number if latest else None
-        delivered.append((other, pull))
+        last = max(latest, key=lambda p: (p.merged, p.number)) if latest else None
+        delivered.append((other, last.number if last else None))
         checked[other.number] = _checked(other.task)
-    text = lifecycle.delivery_comment(work.request, delivered, checked)
+        if last:
+            given = lifecycle.spec_answers(last.body, other.questions)
+            answers[other.number] = [(q, a) for q, a in given if a]
+    text = lifecycle.delivery_comment(work.request, delivered, checked, answers)
     facts.gh(["issue", "comment", str(work.request), "--body-file", "-"], text)
     say(f"Told request #{work.request} that it is delivered; it stays open for the requester.")
     return True
