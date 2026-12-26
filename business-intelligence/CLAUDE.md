@@ -15,6 +15,12 @@ others that depend on it in an `ownership.yml`.
 - **Load once per session.** Read everything through one `load` function passed to
   `load_once`. Filtering and editing work on what is in memory. Never re-read on interaction,
   and never tell the user to restart the app; reloading the page starts a new session.
+- **Offer fixed periods for a metric that cannot be combined.** A median or a distinct count
+  over chosen months must come from Cube for exactly those months: never combine the answers
+  for single months. So `load` asks Cube once for each period the page offers, such as
+  all months, the last 3, 6 or 12, and each year, quarter and month, and the page picks from
+  what it loaded. Free ranges, such as February to June, cannot be offered; say so in the app's
+  `README.md`.
 - **Save in bulk.** Edit through `bulk_editor`, which writes only when Save is pressed. Never
   write on each edit.
 - **Never open the warehouse.** It blocks the pipeline. Read published marts, or ask Cube for
